@@ -1,0 +1,278 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{verbatim}
+
+\title{Estructuras de datos y paralelización para la generación de un medio granular polidisperso}
+\author{Notas de trabajo --- sesión del 29 de noviembre de 2026}
+\date{}
+
+\newcommand{\Fuente}[1]{\par\noindent\textbf{Fuente (\texttt{gemini.txt}, #1)}\par\medskip}
+\newcommand{\Interp}{\par\noindent\textbf{Interpretación}\par\medskip}
+\newcommand{\Hip}{\par\noindent\textbf{Hipótesis}\par\medskip}
+\newcommand{\Veredicto}[1]{\par\noindent\textbf{Veredicto:} #1\par\medskip}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Estas notas explican la estructura de datos, el método algorítmico y la paralelización de un generador de medio granular polidisperso a partir de un diálogo local (\texttt{gemini.txt}). No contienen la implementación completa: contienen definiciones, ejemplos atómicos verificados, seudocódigo y ejercicios integradores. Cada afirmación se etiqueta como \textbf{fuente}, \textbf{interpretación} o \textbf{hipótesis}. Se incluye un triage crítico de las afirmaciones del diálogo, con veredicto, contraargumento y la evidencia que cambiaría el veredicto.
+\end{abstract}
+
+\tableofcontents
+
+\section{Reglas de lectura y alcance}
+
+\Fuente{líneas 1--682; archivo local de 682 líneas y 28\,230 bytes, UTF-8. Se ignoran los nombres largos de imágenes con fórmulas LaTeX renderizadas y las referencias al chat de meta, según indicación del usuario.}
+
+\Interp{El objeto de estudio es un \emph{transcriptor de una conversación}, no un paper ni un código ejecutado. Por lo tanto, las cifras de rendimiento que aparecen en él son afirmaciones de texto, no mediciones verificadas. No se cargó \texttt{paper-ocr}: el archivo es \texttt{.txt}, no un PDF ni un escaneo.}
+
+\Hip{Ninguna todavía. Las hipótesis se introducen explícitamente cuando haga falta suponer algo no dicho en la fuente.}
+
+Las habilidades cargadas antes del análisis fueron \texttt{scientific-writing} (para producir este documento con procedencia explícita) y \texttt{scientific-critical-thinking} (para el triage de afirmaciones). No se consultaron APIs ni servicios externos; no se instalaron paquetes.
+
+\section{Qué problema resuelve la grilla de celdas}
+
+\Fuente{líneas 2--6: sin grilla, conocer la densidad en un candidato exige mirar las $100\,000$ partículas por candidato; con grilla se divide la caja en cajitas de lado $r_{\mathrm{cut}}$. Líneas 29--35: se miran la celda del candidato y las $26$ vecinas; «una partícula a dos celdas de distancia ya está a más de $r_{\mathrm{cut}}$, seguro». Línea 63: «La grilla no calcula nada físico, es solo un índice para encontrar vecinas rápido».}
+
+\Interp{La grilla es un \emph{índice espacial}: reduce el número de pares candidatos que se evalúan. No modifica el modelo físico. La garantía puede escribirse así. Si el lado de celda $a$ cumple $a \ge r_{\mathrm{cut}}$, y dos partículas tienen distancia $d < r_{\mathrm{cut}}$, entonces sus índices de celda difieren como mucho en $1$ en cada eje. Demostración: si $|c_x - c_x'| \ge 2$, la separación mínima en $x$ es al menos $a \ge r_{\mathrm{cut}}$, luego $d \ge r_{\mathrm{cut}}$, contradicción. El barrido $3\times3\times3$ es por consiguiente suficiente. En $z$ no hay envoltura periódica, así que las celdas con índice fuera de $[0,n_{cz}-1]$ se descartan (líneas 55--61 y 391--394).}
+
+\Veredicto{Correcto bajo la condición $a \ge r_{\mathrm{cut}}$. La condición es parte del método, no un detalle opcional.}
+
+\subsection{Ejemplo atómico 1: índice de celda}
+
+\Fuente{líneas 14--18 y 24--25: $L=60$, $r_{\mathrm{cut}}=6$, $10\times10\times10=1000$ celdas; $x=23 \Rightarrow \lfloor 23/6 \rfloor = 3$.}
+
+\Interp{Con $n_{cx}=n_{cy}=n_{cz}=10$, el índice lineal de la celda $(c_x,c_y,c_z)=(3,2,1)$ es
+\[
+c = (c_z n_{cy} + c_y)n_{cx} + c_x = (1\cdot 10 + 2)\cdot 10 + 3 = 123.
+\]
+El número $123$ no es una posición: es una \emph{etiqueta} de bloque de memoria.}
+
+\subsection{Ejemplo atómico 2: envoltura periódica}
+
+\Fuente{líneas 57--59 y 194--199: en $x$ e $y$ se da la vuelta; en $z$ no. Líneas 335--344: corrección de imagen mínima $\mathrm{d}x \mathrel{-}= L_x\,\mathrm{floor}(\mathrm{d}x/L_x + 0.5)$.}
+
+\Interp{Con $L_x=60$ y dos puntos con $\mathrm{d}x = x_1 - x_2 = 59.5$:
+\[
+59.5 - 60\,\mathrm{floor}(59.5/60 + 0.5) = 59.5 - 60\,\mathrm{floor}(1.4917) = 59.5 - 60 = -0.5.
+\]
+La separación correcta es $0.5$, no $59.5$. La distancia al cuadrado resultante es $0.25$.}
+
+\section{Arreglos en RAM: tres representaciones}
+
+Vocabulario informático: un \textbf{arreglo} es una secuencia de valores del mismo tipo almacenados en posiciones contiguas de memoria; un \textbf{índice} es la posición dentro del arreglo; \texttt{dtype} es el tipo de dato de cada elemento (\texttt{float64}: 8 bytes; \texttt{int64}: 8 bytes). La \textbf{RAM} es la memoria de acceso aleatorio; la \textbf{caché} es una memoria pequeña y rápida que guarda bloques recién leídos. Leer posiciones contiguas aprovecha la caché; saltar entre posiciones lejanas produce \emph{cache misses}.
+
+\subsection{Arreglos de partículas}
+
+\Fuente{líneas 141--152 y 511--523: \texttt{pos} $(n_{\max},3)$ \texttt{float64}, \texttt{vol} y \texttt{rad} $(n_{\max})$ \texttt{float64}, \texttt{cell\_id} $(n_{\max})$ \texttt{int64}, contador $n$, suma $S_n$; más adelante \texttt{cell\_start} y \texttt{cell\_end} $(n_{\mathrm{celdas}})$ \texttt{int64}.}
+
+\Interp{Los arreglos se \emph{pre-alocan}: se reserva el espacio máximo una vez y se va llenando hasta $n$. Eso evita crear arreglos nuevos en cada inserción. La unidad de $V$ es volumen (p.\,ej. unidades de longitud$^3$); $r$ tiene unidades de longitud; $\phi = S_n/V_{\mathrm{caja}}$ es adimensional.}
+
+\subsection{Lista enlazada \texttt{head}/\texttt{next}}
+
+\Fuente{líneas 41--53: celda $0$ con partículas $5,42,103$; \texttt{head[0]=5}, \texttt{next[5]=42}, \texttt{next[42]=103}, \texttt{next[103]=-1}. Línea 64: la duda del usuario sobre «ver la celda 5».}
+
+\Interp{La celda $5$, en ese ejemplo, está vacía: \texttt{head[5] = -1}. Recorrerla es inmediato: se lee \texttt{head[5]}, se compara con $-1$ y termina. Para la celda $0$, el recorrido es $5 \to 42 \to 103 \to -1$. La operación «insertar en la cabeza» es
+\texttt{next[n] = head[c]; head[c] = n},
+que es de costo constante: dos lecturas/escrituras, sin importar cuántas partículas haya.}
+
+\Veredicto{La afirmación de inserción $O(1)$ del texto (línea 68) vale para \texttt{head}/\texttt{next}, no para el esquema CSR que se introduce después.}
+
+\subsection{Bloques contiguos por celda (estilo CSR)}
+
+\Fuente{líneas 79--86 y 311: «si todas las partículas de la celda $c$ están juntas en \texttt{pos}, solo necesitás guardar dónde empieza y dónde termina»; \texttt{cell\_start[c]} y \texttt{cell\_end[c]}; líneas 532--553 con \texttt{np.argsort}, \texttt{np.bincount} y \texttt{np.cumsum}.}
+
+\Interp{CSR significa \emph{compressed sparse row}, un formato prestado de álgebra lineal: en vez de guardar punteros de una partícula a la siguiente, se guardan dos arreglos de offsets. La partícula $j$ pertenece a la celda $c$ si $\texttt{cell\_start}[c] \le j < \texttt{cell\_end}[c]$. El recorrido es un bucle lineal sobre un rango de índices contiguo, lo que permite al compilador agrupar operaciones (SIMD: una instrucción sobre varios datos a la vez).}
+
+\subsection{Ejemplo atómico 3: reconstruir los bloques}
+
+\Fuente{líneas 542--552.}
+
+\Interp{Supongamos $n=4$ partículas con \texttt{cell\_id} $= [2,0,2,1]$ y $n_{\mathrm{celdas}}=4$.
+\begin{verbatim}
+np.argsort([2,0,2,1], kind="mergesort")  -> [1,3,0,2]   # orden estable
+np.bincount([2,0,2,1], minlength=4)      -> [1,1,2,0]   # conteos por celda
+np.cumsum([1,1,2,0])                     -> [1,2,4,4]   # = cell_end
+cell_start = cell_end - conteos          -> [0,1,2,4]
+\end{verbatim}
+Lectura: la celda $0$ ocupa el índice $[0,1)$, la $1$ el $[1,2)$, la $2$ el $[2,4)$ y la $3$ está vacía ($[4,4)$). Los índices $0$ y $1$ del arreglo ordenado son las partículas que antes estaban en las posiciones $1$ y $3$.}
+
+\section{El método algorítmico, en piezas}
+
+\Fuente{líneas 242--296 (flujo general) y 578--675 (método \texttt{paso}/\texttt{ejecutar}).}
+
+\Interp{El bucle tiene dos fases bien separadas. Fase de \emph{solo lectura}: se generan $M$ candidatos y se evalúa $\phi_{\mathrm{local}}$ en cada uno. Fase de \emph{escritura}: se elige el ganador, se samplea su volumen, se chequea solapamiento y se inserta una sola partícula. Esa separación es la que hace segura la paralelización.}
+
+\begin{verbatim}
+# Fase de lectura (paralelizable)
+candidatos = rng.uniform(low=[0,0,0], high=[Lx,Ly,Lz], size=(M,3))
+phi_locs[k] = sum_j vol[j] * K(|r_k - r_j|^2)   para j vecinas de k
+
+# Fase de escritura (secuencial)
+k_mejor = argmin(phi_locs)
+V_new, r_new = samplear_particula()
+si (S_n + V_new)/V_caja > phi_0 + tol: parar
+si hay_overlap(r_elegido, r_new): reintentar
+insertar; n += 1; S_n += V_new
+cada rebuild_every inserciones: reconstruir bloques
+\end{verbatim}
+
+\subsection{Kernel gaussiano truncado}
+
+\Fuente{líneas 90--97 y 204--210: el kernel depende de $d^2$, se trunca en $r_{\mathrm{cut}}=3\sigma$ y se renormaliza; líneas 500--503: \texttt{prefactor\_3d} $=1/((2\pi)^{1.5}\sigma^3)$ y \texttt{norm\_trunc} $=0.971$.}
+
+\Interp{La masa de una gaussiana 3D isotrópica dentro de $3\sigma$ es
+\[
+\operatorname{erf}(3/\sqrt{2})-\sqrt{2/\pi}\,3\,e^{-9/2}
+= 0.9707091134651118 \simeq 0.971,
+\]
+verificada localmente con \texttt{math.erf} y \texttt{math.exp}. Por eso $0.971$ es coherente con el truncado a $3\sigma$; si cambiás el radio de truncado, esa constante debe recalcularse. Con $\sigma=1$ y $d^2=4$ ($d=2<3$):
+\[
+K = \frac{0.06349363593424097}{0.971}\,e^{-4/2}
+  = 0.06538994431950666 \times 0.1353352832366127
+  = 0.008849566635306769.
+\]
+Unidades: $K$ tiene unidades de $1/\text{volumen}$; al multiplicarlo por $V_j$ se obtiene una contribución adimensional a $\phi_{\mathrm{local}}$. Evaluar $K(d^2)$ evita \texttt{sqrt}: el texto propone además una tabla de lookup e interpolación (líneas 90--97), que es una optimización \emph{opcional}, no parte del método mínimo.}
+
+\subsection{Cuándo alcanza la búsqueda para solapamiento}
+
+\Hip{Si los radios están acotados por $r_{\max}$ y $2r_{\max}\le r_{\mathrm{cut}}$, entonces todo solapamiento tiene $d < r_{\mathrm{cut}}$ y cae dentro de las $27$ celdas. Si la distribución de tamaños permite radios mayores, la ventana $3\sigma$ del kernel no garantiza encontrar el solapamiento: haría falta agrandar el lado de celda (o usar otra estructura) hasta cubrir $2r_{\max}$. El diálogo no enuncia esta condición.}
+
+\Veredicto{Es una condición deducida del método, no un dato medido. Antes de programar, hay que decidir y registrar qué distribución de tamaños se usa y cuál es su radio máximo.}
+
+\section{Paralelización sin romper la estructura de datos}
+
+Vocabulario: un \textbf{hilo} (\emph{thread}) es una secuencia de instrucciones que el sistema ejecuta concurrentemente dentro de un mismo proceso. Una \textbf{condición de carrera} ocurre cuando dos hilos escriben el mismo dato y el resultado depende del orden de ejecución. \texttt{prange} es la versión paralela de un bucle \texttt{for}: reparte iteraciones entre hilos. JIT (\emph{just-in-time}) significa que Numba compila la función a código máquina la primera vez que se llama.
+
+\subsection{Ejemplo atómico 4: carrera y no carrera}
+
+\Fuente{líneas 112--115 y 314: «ninguno modifica el estado de la caja todavía»; «cada iteración $k$ escribe únicamente en su propia posición \texttt{phi\_locs[k]}, sin condiciones de carrera».}
+
+\Interp{Forma insegura: dos hilos ejecutan \texttt{acc += vol[j]*K} sobre la misma variable \texttt{acc}; el resultado depende de quién lee primero. Forma segura: el hilo $k$ escribe \texttt{phi\_locs[k]}. Los arreglos \texttt{pos}, \texttt{vol}, \texttt{cell\_start}, \texttt{cell\_end} se leen, nunca se escriben durante la fase paralela. Después del bucle, \texttt{np.argmin(phi\_locs)} elige el ganador en un solo hilo.}
+
+\subsection{Ejemplo atómico 5: contigüidad y costo de insertar}
+
+\Fuente{líneas 72--86 (reordenar cada $10\,000$ inserciones) y 555--576 (\texttt{\_insertar\_en\_bloque\_actual}, que desplaza el bloque siguiente y actualiza los offsets de las celdas posteriores).}
+
+\Interp{El texto afirma que reordenar cada cierto número de inserciones mejora la localidad. Eso es plausible, pero la cifra «2x a 4x» de la línea 77 no tiene benchmark en el archivo. Además, el esquema CSR con inserción en bloque no es $O(1)$: desplazar $[\,\texttt{fin\_c},\texttt{idx}\,]$ y recorrer \texttt{range(c+1, n\_celdas)} cuesta proporcional a $n$ y a $n_{\mathrm{celdas}}$. El arreglo \texttt{head}/\texttt{next} sí inserta en $O(1)$, pero recorre con saltos. Hay un intercambio real entre costo de inserción y localidad de lectura; no las dos cosas a la vez sin otro diseño.}
+
+\Veredicto{La paralelización de los $M$ candidatos está bien planteada. La afirmación de optimidad temporal global del texto es demasiado fuerte para el esquema CSR que el propio texto propone.}
+
+\section{Funciones de paquetes: entrada y salida}
+
+\Fuente{líneas 124--135, 318--324 y 542--552.}
+
+\begin{center}
+\small
+\begin{tabular}{|p{0.28\linewidth}|p{0.34\linewidth}|p{0.32\linewidth}|}
+\hline
+Funci\'on & Entrada & Salida \\
+\hline
+\texttt{np.zeros((n,3), dtype=np.float64)} & forma y tipo & arreglo $(n,3)$ de ceros; \texttt{pos[j]} devuelve $[x_j,y_j,z_j]$ \\
+\hline
+\texttt{np.full(k,-1,dtype=np.int64)} & tama\~no y valor & arreglo de $k$ enters $-1$; inicializa \texttt{head}/\texttt{next} \\
+\hline
+\texttt{np.random.default\_rng(seed)} & semilla entera & generador reproducible \\
+\hline
+\texttt{rng.uniform(low,high,size=(M,3))} & l\'imites y forma & arreglo $(M,3)$ de candidatos uniformes \\
+\hline
+\texttt{math.floor(x/r\_cut)} & escalar & entero; da el índice de celda antes del m\'odulo \\
+\hline
+\texttt{math.exp(-d2*inv\_2sigma2)} & $d^2$ y $1/(2\sigma^2)$ & valor del kernel sin \texttt{sqrt} \\
+\hline
+\texttt{np.argsort(a, kind="mergesort")} & arreglo 1D & índices que ordenan $a$; estable \\
+\hline
+\texttt{np.bincount(ids, minlength=k)} & ids de celda y longitud m\'inima & conteo por celda \\
+\hline
+\texttt{np.cumsum(counts)} & conteos & acumulados; dan \texttt{cell\_end} \\
+\hline
+\texttt{np.argmin(phi\_locs)} & arreglo $(M)$ & índice $k$ del menor $\phi_{\mathrm{local}}$ \\
+\hline
+\texttt{@njit} / \texttt{@njit(parallel=True)} & funci\'on Python & funci\'on compilada; JIT en el primer llamado \\
+\hline
+\texttt{numba.prange(M)} & entero $M$ & reparte $k=0,\dots,M-1$ entre hilos \\
+\hline
+\texttt{pandas}/\texttt{pyarrow} & arreglos & escritura de \texttt{.parquet} en checkpoints \\
+\hline
+\end{tabular}
+\end{center}
+
+\Interp{El m\'odulo \texttt{math} se usa dentro de funciones compiladas porque Numba reconoce esas funciones escalares. \texttt{pandas}/\texttt{pyarrow} aparecen s\'olo al final o en checkpoints: no intervienen en el bucle caliente. En el int\'erprete local, \texttt{numpy 2.5.3} y \texttt{pandas 3.1.1} est\'an disponibles; \texttt{numba} y \texttt{pyarrow} \emph{no} lo est\'an y no se instalaron. Esto no invalida las notas: es una condición del entorno verificada en la sesión.}
+
+\section{Triage crítico del diálogo}
+
+No es una revisión sistemática: es triage de afirmaciones, una por una.
+
+\begin{center}
+\small
+\begin{tabular}{|p{0.24\linewidth}|p{0.12\linewidth}|p{0.30\linewidth}|p{0.28\linewidth}|}
+\hline
+Afirmación (l\'ineas) & Veredicto & Contraargumento & Evidencia que cambiaría el veredicto \\
+\hline
+$27$ celdas bastan (29--35) & Sí, condicionado & Exige lado de celda $\ge r_{\mathrm{cut}}$; en $z$ se descartan celdas & Un test con dos puntos a $d<r_{\mathrm{cut}}$ cuyas celdas difieran en $2$ \\
+\hline
+Inserción $O(1)$ (68) & Solo para \texttt{head}/\texttt{next} & \texttt{\_insertar\_en\_bloque\_actual} desplaza y recorre offsets (555--576) & Medición de tiempo vs.\ $n_{\mathrm{celdas}}$ con CSR \\
+\hline
+Reordenar da 2x--4x (72--77) & Sin evidencia & No hay benchmark ni tama\~no de problema en el archivo & Curvas tiempo/locality con y sin reorder, misma semilla \\
+\hline
+\texttt{norm\_trunc}=0.971 (500--502) & Consistente & Valor correcto para $3\sigma$; cambia si cambia el truncado & Recalcular la integral para otro $r_{\mathrm{cut}}/\sigma$ \\
+\hline
+Overlap con ventana $3\sigma$ (423--462) & Incompleto & Si $r_{\mathrm{new}}+r_j > r_{\mathrm{cut}}$, el par puede solaparse sin ser visitado & Especificar $r_{\max}$ y probar $2r_{\max}\le r_{\mathrm{cut}}$ \\
+\hline
+\texttt{paso} devuelve \texttt{True} tras agotar reintentos (657) & Bug & El docstring dice ``True si aceptó una partícula''; aquí no se insertó & Test con todos los candidatos en solapamiento: ¿avanza $n$? \\
+\hline
+Parar si $S_n+V_{\mathrm{new}}$ excede $\phi_0+\mathrm{tol}$ (616--617) & Decisión arriesgada & Con polidispersidad, un grano grande se rechaza aunque despu\'es quepa uno peque\~no & Reintentar con la cola de tama\~nos antes de parar \\
+\hline
+\texttt{ncx}=\texttt{int(Lx//r\_cut)} (506--508) & Requiere cuidado & Si $L_x/r_{\mathrm{cut}}$ no es entero, la celda envuelta no es uniforme & Usar \texttt{floor(x*ncx/Lx)} y verificar lado $\ge r_{\mathrm{cut}}$ \\
+\hline
+\end{tabular}
+\end{center}
+
+\subsection{Qué cambiaría mi opinión en conjunto}
+
+Si se aportara un benchmark local con semilla fija, tama\~nos de caja, $M$, $n$ y n\'umero de hilos registrados, y mostrara que el esquema CSR con inserción desplazada no domina el tiempo total, mi objeción sobre el costo de inserción pasaría a ser menor. Si se especificara la distribución de volúmenes y su radio máximo, la objeción sobre solapamiento se resolvería o se volvería central. Ninguna de esas dos cosas está en el archivo.
+
+\section{Ejercicios}
+
+\subsection{Atómicos}
+
+\begin{enumerate}
+\item Con $L=60$, $r_{\mathrm{cut}}=6$, calculá $c$ para $(x,y,z)=(23,17,9)$. Verificá que el resultado sea entero y menor que $1000$.
+\item Repetí el cálculo para $x=59.9$ con $n_{cx}=10$: ¿en qué celda cae y con cuál celda vecina se conecta por periodicidad?
+\item Con $L_x=60$, $\mathrm{d}x=-59.7$, aplicá la corrección de imagen mínima y escribí $\mathrm{d}x^2$.
+\item Con $\sigma=1.5$, $d^2=2.25$, calculá $K$ con el prefactor renormalizado. Mostrá las unidades.
+\item En el ejemplo \texttt{head}/\texttt{next}, recorré la celda $5$ y escribí la secuencia de índices visitados.
+\item Con \texttt{cell\_id} $=[0,2,1,2,0]$ y $n_{\mathrm{celdas}}=3$, obtené \texttt{orden}, \texttt{conteos}, \texttt{cell\_start} y \texttt{cell\_end} a mano.
+\end{enumerate}
+
+\subsection{Integradores}
+
+\begin{enumerate}
+\item Tres partículas en $(1,1,1)$, $(4,1,1)$ y $(2,2,1)$ con $V=1$ cada una, $\sigma=1$, $r_{\mathrm{cut}}=3$, caja $L=12$ cúbica y celda de lado $3$. Candidato en $(2,1.2,1)$. Determiná las celdas vecinas, las partículas dentro de $r_{\mathrm{cut}}$ y $\phi_{\mathrm{local}}$. No escribas código: hacé la cuenta.
+\item Sobre el mismo sistema, decidí si conviene reconstruir bloques después de cada inserción o cada $5000$. Justificá con el costo de \texttt{np.argsort} frente al costo de \texttt{\_insertar\_en\_bloque\_actual}. No hace falta medir: hace falta argumentar.
+\item Diseñá un test que decida si la ventana de búsqueda es suficiente para tu distribución de radios. Escribí la desigualdad que debe cumplirse y qué hacer si no se cumple.
+\item El texto elige el candidato de menor $\phi_{\mathrm{local}}$ y después chequea solapamiento. Proponé una regla explícita para qué hacer cuando los $M$ candidatos mínimos chocan. No la implementes: enunciá el criterio y qué información necesitás para decidirlo.
+\end{enumerate}
+
+\section{Reproducibilidad de esta sesión}
+
+\begin{verbatim}
+Archivo leído: gemini.txt (682 líneas, 28230 bytes, UTF-8)
+Ruta: /home/fabritape/Documentos/Universidad/Investigacion/Medio granular polidisperso/gemini.txt
+Herramientas: read (todo el archivo), shell (wc/file y cálculos locales)
+Cálculos: python3 con math y numpy, sin salida de red
+Versiones detectadas: numpy 2.5.3, pandas 3.1.1; numba y pyarrow ausentes
+Instalaciones: ninguna. Servicios externos: ninguno.
+Salida: notes/guia_medio_granular_polidisperso.tex
+Supuestos: celda de lado >= r_cut; phi = sum(V)/V_caja; kernel gaussiano 3D truncado en 3 sigma
+\end{verbatim}
+
+\section*{Referencia de herramientas (no verificada en red)}
+
+La siguiente referencia proviene del archivo local de las skills cargadas; no fue contrastada con el registro en línea porque no se autorizó salida de red:
+
+Kassis, T., Agarwal, V., He, Y., Patel, D., \& Brueckner, A. M. (2026). \emph{Scientific agent skills: A library of procedural knowledge for research agents}. arXiv. \texttt{https://doi.org/10.48550/arXiv.2609.00065}
+
+\end{document}

@@ -1,0 +1,682 @@
+Ignora los nombdres de imagenes largos, son formulas de latex trenderizadas, al final me dijo:
+La grilla de celdas es solo una forma de no tener que mirar todas las partículas cada vez que querés saber quién está cerca de un punto.
+
+Sin grilla, el problema es este:
+
+Querés saber la densidad en un candidato. Tenés 100k partículas. Si para cada candidato mirás las 100k para ver cuáles están a menos de $r_{cut}$, es $100k \times$ candidatos. Imposible.
+
+Con grilla, dividís la caja grande en cajitas chicas.
+
+La idea en 3 pasos
+
+*1. Dividís la caja en celdas*
+
+Agarrás $L_x, L_y, L_z$ y las cortás en pedazos de tamaño $r_{cut}$.
+
+Ejemplo: si $L = 60$ y $r_{cut} = 6$, te quedan $10 \times 10 \times 10 = 1000$ celdas.
+
+Cada celda es un cubito de lado $r_{cut}$.
+
+*2. Cada partícula vive en una sola celda*
+
+Cuando aceptás una partícula en una posición $\mathbf{r}$, calculás en qué cubito cayó:
+
+- Si $x = 23$, $r_{cut} = 6$, cayó en la celda $3$ en $x$, porque $23 / 6 = 3.8$, te quedás con el 3.
+- Lo mismo para $y$ y $z$.
+
+Esa partícula queda asociada a esa celda. No se mueve más.
+
+*3. Para buscar vecinas, solo mirás las celdas de al lado*
+
+Si querés saber quién está a menos de $r_{cut}$ de un candidato, no tenés que mirar las 1000 celdas. Solo mirás la celda donde cayó el candidato y las 26 que la rodean.
+
+¿Por qué alcanza con esas 27? Porque la celda tiene lado $r_{cut}$. Cualquier partícula a menos de $r_{cut}$ tiene que estar sí o sí en la misma celda o en una de las vecinas inmediatas. Una partícula a dos celdas de distancia ya está a más de $r_{cut}$, seguro.
+
+Entonces en vez de mirar 100k partículas, mirás solo las que están en esas 27 celdas. Que son poquitas, del orden de $N_{eff}$.
+
+Qué guardás en la práctica
+
+Necesitás, para cada celda, saber qué partículas tiene adentro.
+
+Hay dos formas de pensarlo, es lo mismo:
+
+- *Forma lista:* cada celda tiene una listita de índices. Celda 0: [5, 42, 103], Celda 1: [], Celda 2: [7], etc.
+
+- *Forma $head$ / $next$:* es la misma idea pero sin listas, para que sea más rápido. $head$ te dice cuál es la primera partícula de cada celda. $next$ te dice, dada una partícula, cuál es la siguiente en su misma celda.
+
+Ejemplo: celda 0 tiene partículas 5, 42, 103.
+- $head[0] = 5$
+- $next[5] = 42$
+- $next[42] = 103$
+- $next[103] = -1$, que significa "no hay más".
+
+Es una cadena. Para recorrer la celda 0, empezás en $head[0]$ y seguís por $next$ hasta el -1.
+
+Periódicas
+
+En $x$ e $y$, cuando mirás las 27 celdas vecinas y te vas del borde, das la vuelta.
+
+Si estás en la celda $0$ en $x$ y mirás la vecina de la izquierda, que sería $-1$, en realidad es la última celda, la $9$. Es el mismo wrap que con las posiciones.
+
+En $z$ no. Si te vas del borde en $z$, esa vecina no existe, no la mirás.
+
+Eso es todo. La grilla no calcula nada físico, es solo un índice para encontrar vecinas rápido.
+Pero mi duda es que pasa di quiero ver la celda 5 con head next en el ejempo que dio?
+-----------------------------
+Ahhhh, es de genios, se puede optimizar?
+-----------------------------
+Sí, ese algoritmo (conocido en dinámica molecular como *Verlet cell list* o *linked-cell list*) ya es óptimo en complejidad temporal ($O(1)$ para insertar y $O(N_{\text{vecinas}})$ para consultar), pero se puede exprimir muchísimo más a nivel de **hardware y memoria (caché)**, especialmente cuando tenés que evaluar decenas de candidatos por cada una de tus 150k partículas.
+
+Las principales optimizaciones reales (sin código, solo conceptos) son:
+
+### 1. Reordenamiento espacial en memoria (Z-order / Morton curve)
+
+En el esquema básico, la partícula `5` y la `42` pueden estar en la celda 0, pero en el arreglo `pos` están lejos entre sí. Cuando saltás de `5` a `42` siguiendo `next`, el procesador tiene que ir a buscar datos a distintas zonas de la RAM (*cache misses*).
+
+* **La mejora:** Cada cierta cantidad de inserciones (por ejemplo, cada 10.000 partículas), reordenás los arreglos `pos`, `vol` y `rad` para que las partículas que pertenecen a la misma celda —o a celdas vecinas— queden **contiguas en la RAM**, y reconstruís `head` y `next` desde cero.
+* **El efecto:** Al recorrer una celda, el procesador lee bloques seguidos de memoria en lugar de andar saltando, lo que suele acelerar el cálculo de distancias entre 2x y 4x.
+
+### 2. Usar un arreglo de conteo + offsets (CSR) en vez de `head` / `next`
+
+Si hacés el reordenamiento anterior, ni siquiera necesitás el arreglo `next`:
+
+* Si todas las partículas de la celda `c` están juntas en `pos`, solo necesitás guardar dónde empieza cada celda (`cell_start[c]`) y dónde termina (`cell_end[c]`).
+
+
+* Recorrer las vecinas se convierte en un bucle lineal simple desde `cell_start[c]` hasta `cell_end[c]`, lo que permite que el compilador vectorice las operaciones (SIMD) y haga cálculos sobre 4 u 8 partículas a la vez.
+
+
+
+### 3. Tabla de lookup para el Kernel (evitar `exp` y `sqrt`)
+
+En el bucle más interno (evaluar $\rho$ en cada candidato), calcular una raíz cuadrada (`sqrt`) y una exponencial (`exp`) para cada vecina es lo más lento para la CPU.
+
+* **La mejora:** Como el kernel depende de $r^2$ ($\exp(-r^2 / 2\sigma^2)$), ni siquiera necesitás sacar la raíz cuadrada. Precalculás una tabla con los valores de $K_{\sigma}$ indexados directamente por la distancia al cuadrado $d^2$ (desde $0$ hasta $r_{\text{cut}}^2$) e interpolás linealmente.
+
+
+* **El efecto:** Eliminás `sqrt` y `exp` por completo; cada vecina se reduce a tres restas, tres multiplicaciones y una lectura de tabla.
+
+
+
+### 4. Evaluar en grilla de densidad incremental en vez de evaluar desde cero
+
+En lugar de recalcular el kernel contra todas las vecinas para cada uno de los $M$ candidatos en cada paso:
+
+* **La mejora:** Podés mantener una grilla fina auxiliar con el valor de $\rho$ ya precalculado en sus nodos. Cuando aceptás una partícula nueva, solo sumás su aporte gaussiano a los pocos nodos que caen dentro de su radio $3\sigma$.
+
+
+* **El efecto:** Elegir el hueco de menor densidad se vuelve inmediato (mirar valores ya guardados en la grilla) y solo tenés que usar la grilla de celdas para el chequeo duro de no superposición (*overlap*).
+
+
+
+### 5. Paralelización de los $M$ candidatos
+
+Al evaluar $M$ candidatos en un mismo paso, ninguno modifica el estado de la caja todavía. Podés evaluar los $M$ candidatos en paralelo en distintos hilos (threads) de la CPU sin conflictos de escritura, y recién después elegir el ganador para hacer la única inserción secuencial.
+
+¿En qué lenguaje o entorno pensás implementarlo (Python con Numba/Cython, C++, Julia)? Según eso conviene aplicar unas u otras.
+---------------------------------
+Quiero que me enseñes todo lo que necesito saber en terminos de estructura de datos y pseudo codigo para que cuando llegue el momento de la progamacion YO pueda progamarlo sin ayuda de una IA, no se paralelizar tareas, o mantener un array con sus bloques cerca en la ram, esas cosas si me podes decir: usa esta funcion de este paquete, esta es la entrada, esta es la salida
+---------------------------------
+Perfecto, vamos directo a lo concreto y sin humo. Para que puedas programarlo vos solo después, la estrategia más limpia y rápida en Python sin meterte en paralelismo manual ni malabares de memoria es usar **NumPy** para los datos y las operaciones vectorizadas/matemáticas, y **Numba** (`@njit`) únicamente para el bucle interno donde recorrés celdas y partículas (ahí es donde Python puro se vuelve lento y Numba lo compila a código máquina sin que tengas que escribir C ni tocar hilos).
+
+---
+
+### 1. Qué paquetes necesitás y qué hace cada uno
+
+* **`numpy` (`np`)**: maneja tus arreglos de posiciones, volúmenes, radios, la grilla de celdas y los números aleatorios.
+
+
+* **`numba` (`njit`)**: decorador que compila funciones numéricas con bucles y `if` para que corran a velocidad cercana a C.
+* **`math`**: funciones escalares simples (`sqrt`, `exp`, `floor`) dentro de funciones compiladas con Numba.
+* **`pandas` o `pyarrow` (opcional, solo al final o en checkpoints)**: para guardar `pos`, `vol` y `rad` en disco en formato `.parquet` cuando termine o cada tantos miles de partículas.
+
+
+
+---
+
+### 2. Estructuras de datos exactas (entradas, tipos y salidas)
+
+Antes del bucle, armás todo en memoria (RAM):
+
+1. **Partículas aceptadas (tamaño máximo pre-alocado `n_max`)**:
+
+
+* `pos`: `np.zeros((n_max, 3), dtype=np.float64)` — **Entrada:** nada (se llena en `pos[n]`). **Salida al indexar `pos[j]`:** arreglo 1D de 3 elementos `[x_j, y_j, z_j]`.
+* `vol`: `np.zeros(n_max, dtype=np.float64)` — **Salida al indexar `vol[j]`:** volumen $V_j$ (`float`).
+* `rad`: `np.zeros(n_max, dtype=np.float64)` — **Salida al indexar `rad[j]`:** radio $r_j$ (`float`), calculado a partir de $V_j$.
+
+
+* `n`: entero (`int`), arranca en `0`. Indica cuántas partículas hay cargadas hasta el momento.
+
+
+* `S_n`: flotante (`float`), arranca en `0.0`. Suma acumulada de volúmenes $\sum V_i$.
+
+
+
+
+2. **Grilla de celdas (tamaño de celda igual a $r_{\text{cut}} = 3\sigma$)**:
+
+
+* `ncx`, `ncy`, `ncz`: enteros (`int`), cantidad de celdas en cada eje. Por ejemplo, `ncx = int(Lx // r_cut)` (asegurándote que sea al menos `1`).
+* `n_celdas`: `ncx * ncy * ncz` (`int`).
+* `head`: `np.full(n_celdas, -1, dtype=np.int64)` — **Entrada:** índice de celda `c` (`0 <= c < n_celdas`). **Salida:** índice de la última partícula insertada en `c`, o `-1` si la celda está vacía.
+
+
+* `next_arr`: `np.full(n_max, -1, dtype=np.int64)` — **Entrada:** índice de partícula `j`. **Salida:** índice de la siguiente partícula en la misma celda, o `-1` si no hay más.
+
+
+
+
+
+---
+
+### 3. Funciones auxiliares clave (qué recibe y qué devuelve cada una)
+
+Pensá el problema partido en piezas chicas y testeables por separado:
+
+1. **`coords_a_celda(x, y, z, Lx, Ly, r_cut, ncx, ncy, ncz)`**
+* **Entrada:** coordenadas `x, y, z` (`float`), dimensiones `Lx, Ly` (`float`), `r_cut` (`float`), cantidad de celdas `ncx, ncy, ncz` (`int`).
+* **Qué hace:** en `x` e `y` aplica módulo con `ncx` y `ncy` (condiciones periódicas); en `z` calcula el índice sin envolver.
+
+
+* **Salida:** `(cx, cy, cz)` (`int`). Si `cz < 0` o `cz >= ncz`, significa que el punto está fuera de la caja en `z`.
+
+
+
+
+2. **`celda_a_indice(cx, cy, cz, ncx, ncy)`**
+* **Entrada:** índices 3D `cx, cy, cz` (`int`) y `ncx, ncy` (`int`).
+* **Salida:** índice lineal `c` (`int`), usando `(cz * ncy + cy) * ncx + cx`.
+
+
+
+
+3. **`distancia_min_image(rx, ry, rz, px, py, pz, Lx, Ly)`**
+* **Entrada:** posición 1 `(rx, ry, rz)` y posición 2 `(px, py, pz)`, más `Lx, Ly` (`float`).
+* **Qué hace:** calcula `dx = rx - px` y `dy = ry - py`, les aplica la corrección de imagen mínima restando/sumando `Lx` o `Ly` si `|d| > L/2`, y deja `dz = rz - pz` sin envolver.
+
+
+* **Salida:** `d` (`float`, distancia euclídea corregida).
+
+
+
+
+4. **`kernel_truncado(d, sigma, r_cut, factor_norm)`**
+* **Entrada:** distancia `d` (`float`), `sigma` (`float`), `r_cut` (`float`), `factor_norm` (`float`, ej. `1.0 / 0.971` si truncás a $3\sigma$ y renormalizás).
+
+
+* **Salida:** valor del kernel `K` (`float`), o `0.0` si `d >= r_cut`.
+
+
+
+
+5. **`evaluar_candidato(rx, ry, rz, ...)`**
+* **Entrada:** posición candidata `(rx, ry, rz)` y los arreglos `pos, vol, head, next_arr` junto con parámetros de caja y kernel.
+
+
+* **Qué hace:** busca la celda del candidato y las 26 celdas vecinas (envolviendo `cx` y `cy`, descartando `cz` fuera de `[0, ncz - 1]`), recorre la cadena `head` -> `next_arr` en cada celda existente, suma `vol[j] * kernel_truncado(d, ...)` para los vecinos con `d < r_cut`, y opcionalmente guarda los índices `j` de vecinos cercanos.
+
+
+* **Salida:** `phi_loc` (`float`).
+
+
+
+
+6. **`hay_overlap(rx, ry, rz, r_new, vecinos_idx, ...)`**
+* **Entrada:** posición candidata `(rx, ry, rz)`, radio propuesto `r_new` (`float`), lista/arreglo de índices de vecinas `vecinos_idx`, y arreglos `pos, rad, Lx, Ly`.
+
+
+* **Qué hace:** para cada vecina `j`, calcula `d = distancia_min_image(...)` y comprueba si `d < r_new + rad[j]`.
+
+
+* **Salida:** booleano (`True` si hay superposición y hay que rechazar; `False` si está libre).
+
+
+
+
+
+---
+
+### 4. Pseudocódigo general del flujo
+
+```text
+# 1. Inicialización
+definir Lx, Ly, Lz, phi_0, tol, mu, sigma_V, n_max, sigma, M
+r_cut = 3.0 * sigma
+calcular ncx, ncy, ncz y n_celdas
+crear pos, vol, rad, head, next_arr
+n = 0
+S_n = 0.0
+volumen_caja = Lx * Ly * Lz
+
+# 2. Bucle principal de llenado
+mientras (S_n / volumen_caja) < phi_0:
+
+    # Generar M puntos candidatos uniformes de una sola vez:
+    # con NumPy: rng.uniform(low=[0.0, 0.0, 0.0], high=[Lx, Ly, Lz], size=(M, 3))
+    # Salida: arreglo (M, 3) con M filas [x, y, z]
+    candidatos = generar_candidatos_uniformes(M, Lx, Ly, Lz)
+
+    # Evaluar phi_local en cada uno de los M candidatos y quedarte con el menor
+    mejor_idx = argmin([evaluar_candidato(cand) para cand en candidatos])
+    r_elegido = candidatos[mejor_idx]
+
+    # Samplear volumen y radio para la nueva partícula
+    # (usando tu distribución P(V) o P(r) con rng)
+    V_new, r_new = samplear_particula()
+
+    # Verificar que no se pase del factor de llenado objetivo
+    si (S_n + V_new) / volumen_caja > phi_0 + tol:
+        romper_bucle
+
+    # Verificar solapamiento con partículas ya insertadas cerca de r_elegido
+    si hay_overlap(r_elegido, r_new, ...):
+        continuar   # descarta este intento y vuelve a proponer M candidatos
+
+    # Aceptar partícula: guardar en arrays y enlazar en la grilla de celdas
+    pos[n] = r_elegido
+    vol[n] = V_new
+    rad[n] = r_new
+
+    cx, cy, cz = coords_a_celda(r_elegido.x, r_elegido.y, r_elegido.z, ...)
+    c = celda_a_indice(cx, cy, cz, ncx, ncy)
+    next_arr[n] = head[c]
+    head[c] = n
+
+    n = n + 1
+    S_n = S_n + V_new
+
+    # Checkpoint periódico opcional
+    si n mod 5000 == 0:
+        guardar_checkpoint_parquet(pos[:n], vol[:n], rad[:n])
+
+# 3. Persistencia final
+guardar_resultado_parquet(pos[:n], vol[:n], rad[:n])
+
+```
+
+### Dos reglas para que no te trabes al programarlo
+
+* **Probá cada pieza chiquita antes de armar el bucle:** primero probá `coords_a_celda` y `distancia_min_image` con puntos en los bordes (`x = 0.01`, `x = Lx - 0.01`) a mano para verificar que envuelven bien.
+* **Cuidado con el caso borde `n == 0`:** al principio `head` está lleno de `-1`, así que `evaluar_candidato` y `hay_overlap` tienen que manejar `0` vecinas sin fallar.
+
+¿Querés que profundicemos en alguna de estas piezas —por ejemplo, cómo recorrer las 27 celdas vecinas en el bucle o cómo muestrear `V_new` a partir de tu PDF— antes de que pases a escribirlo?
+---------------------------------
+Yo queria paralelizar y mantener la memeoria en bloques hace una clase
+---------------------------------
+Acá tenés una clase en Python usando **NumPy** y **Numba** (`@njit(parallel=True)` y `prange`).
+
+La idea para mantener la memoria en bloques contiguos y paralelizar sin líos es:
+
+1. **Bloques contiguos por celda (estilo CSR):** en vez de saltar por `head`/`next` dispersos en la RAM, cada partícula tiene su celda `cell_id`, y periódicamente (cada `rebuild_every` inserciones) reordenamos `pos`, `vol` y `rad` según `cell_id` usando `np.argsort`. Así las partículas de una misma celda quedan **pegadas en memoria** y cada celda `c` solo necesita `cell_start[c]` y `cell_end[c]` (el rango `[inicio, fin)` dentro de los arreglos).
+
+
+2. **Paralelización de los `M` candidatos:** evaluar los `M` candidatos es de **solo lectura** sobre `pos`, `vol`, `cell_start` y `cell_end`. Con `numba.prange(M)` cada iteración `k` escribe únicamente en su propia posición `phi_locs[k]`, sin condiciones de carrera.
+
+
+
+### Funciones clave de los paquetes usados
+
+* **`np.argsort(arr, kind="mergesort")`**: **Entrada:** arreglo 1D `arr`. **Salida:** arreglo de índices que ordenan `arr` (usamos `mergesort` por ser estable).
+* **`np.bincount(cell_ids[:n], minlength=n_celdas)`**: **Entrada:** `cell_ids` activos y `minlength`. **Salida:** arreglo 1D con cuántas partículas hay en cada celda.
+* **`np.cumsum(counts)`**: **Entrada:** conteo por celda. **Salida:** acumulados para armar `cell_start` y `cell_end`.
+* **`numba.prange(M)`** (dentro de `@njit(parallel=True)`): **Entrada:** rango `0..M-1`. **Salida:** ejecuta en paralelo en múltiples hilos de CPU.
+* **`rng.uniform(low, high, size=(M, 3))`**: **Entrada:** límites inferior/superior y forma `(M, 3)`. **Salida:** arreglo `(M, 3)` con `M` puntos `[x, y, z]` uniformes.
+
+
+
+```python
+import math
+import numpy as np
+from numba import njit, prange
+
+
+@njit(inline="always")
+def _min_image_dist2(rx, ry, rz, px, py, pz, Lx, Ly):
+    """Entrada: coords de dos puntos y Lx, Ly. Salida: distancia al cuadrado con PBC en x, y."""
+    dx = rx - px
+    dx -= Lx * math.floor(dx / Lx + 0.5)
+
+    dy = ry - py
+    dy -= Ly * math.floor(dy / Ly + 0.5)
+
+    dz = rz - pz
+    return dx * dx + dy * dy + dz * dz
+
+
+@njit(inline="always")
+def _kernel_trunc(d2, inv_2sigma2, prefactor_norm, r_cut2):
+    """Entrada: d2, 1/(2*sigma^2), prefactor normalizado, r_cut^2. Salida: K_trunc(d)."""
+    if d2 >= r_cut2:
+        return 0.0
+    return prefactor_norm * math.exp(-d2 * inv_2sigma2)
+
+
+@njit(parallel=True)
+def _evaluar_candidatos_paralelo(
+    candidatos,
+    pos,
+    vol,
+    n,
+    Lx,
+    Ly,
+    r_cut,
+    ncx,
+    ncy,
+    ncz,
+    cell_start,
+    cell_end,
+    inv_2sigma2,
+    prefactor_norm,
+):
+    """
+    Entrada: candidatos (M, 3), arrays de partículas (hasta n), geometría y parámetros del kernel.
+    Salida: arreglo 1D de longitud M con phi_local en cada candidato.
+    """
+    M = candidatos.shape[0]
+    phi_locs = np.empty(M, dtype=np.float64)
+    r_cut2 = r_cut * r_cut
+    inv_rcut = 1.0 / r_cut
+
+    for k in prange(M):
+        rx = candidatos[k, 0]
+        ry = candidatos[k, 1]
+        rz = candidatos[k, 2]
+
+        base_cx = int(math.floor(rx * inv_rcut)) % ncx
+        base_cy = int(math.floor(ry * inv_rcut)) % ncy
+        base_cz = int(math.floor(rz * inv_rcut))
+
+        acc = 0.0
+        for dz_c in range(-1, 2):
+            cz = base_cz + dz_c
+            if cz < 0 or cz >= ncz:
+                continue
+            off_z = cz * ncy * ncx
+
+            for dy_c in range(-1, 2):
+                cy = (base_cy + dy_c) % ncy
+                off_zy = off_z + cy * ncx
+
+                for dx_c in range(-1, 2):
+                    cx = (base_cx + dx_c) % ncx
+                    c_idx = off_zy + cx
+
+                    start = cell_start[c_idx]
+                    end = cell_end[c_idx]
+                    for j in range(start, end):
+                        if j >= n:
+                            continue
+                        d2 = _min_image_dist2(
+                            rx, ry, rz, pos[j, 0], pos[j, 1], pos[j, 2], Lx, Ly
+                        )
+                        if d2 < r_cut2:
+                            acc += vol[j] * _kernel_trunc(
+                                d2, inv_2sigma2, prefactor_norm, r_cut2
+                            )
+
+        phi_locs[k] = acc
+
+    return phi_locs
+
+
+@njit
+def _chequear_overlap(
+    rx, ry, rz, r_new, pos, rad, n, Lx, Ly, r_cut, ncx, ncy, ncz, cell_start, cell_end
+):
+    """
+    Entrada: posición candidata, r_new, arrays de partículas y grilla CSR.
+    Salida: True si hay solapamiento con alguna partícula existente, False si está libre.
+    """
+    inv_rcut = 1.0 / r_cut
+    base_cx = int(math.floor(rx * inv_rcut)) % ncx
+    base_cy = int(math.floor(ry * inv_rcut)) % ncy
+    base_cz = int(math.floor(rz * inv_rcut))
+
+    for dz_c in range(-1, 2):
+        cz = base_cz + dz_c
+        if cz < 0 or cz >= ncz:
+            continue
+        off_z = cz * ncy * ncx
+
+        for dy_c in range(-1, 2):
+            cy = (base_cy + dy_c) % ncy
+            off_zy = off_z + cy * ncx
+
+            for dx_c in range(-1, 2):
+                cx = (base_cx + dx_c) % ncx
+                c_idx = off_zy + cx
+
+                start = cell_start[c_idx]
+                end = cell_end[c_idx]
+                for j in range(start, end):
+                    if j >= n:
+                        continue
+                    d2 = _min_image_dist2(
+                        rx, ry, rz, pos[j, 0], pos[j, 1], pos[j, 2], Lx, Ly
+                    )
+                    min_dist = r_new + rad[j]
+                    if d2 < min_dist * min_dist:
+                        return True
+
+    return False
+
+
+class RellenadorGranularBloques:
+    """
+    Mantiene partículas en arreglos contiguos ordenados por celda (CSR)
+    y evalúa M candidatos en paralelo con Numba.
+    """
+
+    def __init__(
+        self,
+        Lx,
+        Ly,
+        Lz,
+        phi_0,
+        sigma,
+        sample_vol_fn,
+        n_max,
+        M=32,
+        tol=1e-4,
+        norm_trunc=0.971,
+        rebuild_every=5000,
+        seed=42,
+    ):
+        self.Lx = float(Lx)
+        self.Ly = float(Ly)
+        self.Lz = float(Lz)
+        self.vol_caja = self.Lx * self.Ly * self.Lz
+        self.phi_0 = float(phi_0)
+        self.tol = float(tol)
+        self.sigma = float(sigma)
+        self.r_cut = 3.0 * self.sigma
+        self.sample_vol_fn = sample_vol_fn
+        self.n_max = int(n_max)
+        self.M = int(M)
+        self.rebuild_every = int(rebuild_every)
+        self.rng = np.random.default_rng(seed)
+
+        # Prefactor de gaussiana 3D normalizada y renormalizada por truncado a 3*sigma
+        prefactor_3d = 1.0 / (((2.0 * math.pi) ** 1.5) * (self.sigma ** 3))
+        self.prefactor_norm = prefactor_3d / float(norm_trunc)
+        self.inv_2sigma2 = 1.0 / (2.0 * self.sigma * self.sigma)
+
+        # Grilla de celdas de lado r_cut
+        self.ncx = max(1, int(self.Lx // self.r_cut))
+        self.ncy = max(1, int(self.Ly // self.r_cut))
+        self.ncz = max(1, int(self.Lz // self.r_cut))
+        self.n_celdas = self.ncx * self.ncy * self.ncz
+
+        # Arrays principales en RAM
+        self.pos = np.zeros((self.n_max, 3), dtype=np.float64)
+        self.vol = np.zeros(self.n_max, dtype=np.float64)
+        self.rad = np.zeros(self.n_max, dtype=np.float64)
+        self.cell_id = np.zeros(self.n_max, dtype=np.int64)
+
+        # Bloques contiguos por celda: cell_start[c] .. cell_end[c]
+        self.cell_start = np.zeros(self.n_celdas, dtype=np.int64)
+        self.cell_end = np.zeros(self.n_celdas, dtype=np.int64)
+
+        self.n = 0
+        self.S_n = 0.0
+        self._inserciones_desde_rebuild = 0
+
+    def _coord_a_celda_id(self, x, y, z):
+        """Entrada: x, y, z. Salida: índice de celda lineal c (int)."""
+        cx = int(math.floor(x / self.r_cut)) % self.ncx
+        cy = int(math.floor(y / self.r_cut)) % self.ncy
+        cz = min(max(0, int(math.floor(z / self.r_cut))), self.ncz - 1)
+        return (cz * self.ncy + cy) * self.ncx + cx
+
+    def reconstruir_bloques_memoria(self):
+        """
+        Reordena pos, vol, rad y cell_id para que partículas de la misma celda
+        queden contiguas en RAM, y actualiza cell_start / cell_end.
+        """
+        if self.n == 0:
+            self.cell_start.fill(0)
+            self.cell_end.fill(0)
+            return
+
+        c_activas = self.cell_id[: self.n]
+        orden = np.argsort(c_activas, kind="mergesort")
+
+        self.pos[: self.n] = self.pos[: self.n][orden]
+        self.vol[: self.n] = self.vol[: self.n][orden]
+        self.rad[: self.n] = self.rad[: self.n][orden]
+        self.cell_id[: self.n] = c_activas[orden]
+
+        conteos = np.bincount(self.cell_id[: self.n], minlength=self.n_celdas)
+        self.cell_end = np.cumsum(conteos)
+        self.cell_start = self.cell_end - conteos
+        self._inserciones_desde_rebuild = 0
+
+    def _insertar_en_bloque_actual(self, idx, c):
+        """
+        Inserta una partícula en el final del bloque de su celda desplazando
+        el bloque siguiente para mantener la contigüidad en memoria.
+        """
+        fin_c = self.cell_end[c]
+        if idx > fin_c:
+            # Copiamos el bloque [fin_c : idx] un lugar a la derecha
+            self.pos[fin_c + 1 : idx + 1] = self.pos[fin_c:idx]
+            self.vol[fin_c + 1 : idx + 1] = self.vol[fin_c:idx]
+            self.rad[fin_c + 1 : idx + 1] = self.rad[fin_c:idx]
+            self.cell_id[fin_c + 1 : idx + 1] = self.cell_id[fin_c:idx]
+
+            # Actualizamos rangos de celdas posteriores a c
+            for celda_post in range(c + 1, self.n_celdas):
+                if self.cell_start[celda_post] >= fin_c:
+                    self.cell_start[celda_post] += 1
+                if self.cell_end[celda_post] >= fin_c:
+                    self.cell_end[celda_post] += 1
+
+        self.cell_end[c] += 1
+        return fin_c if idx > fin_c else idx
+
+    def paso(self, max_reintentos_overlap=5):
+        """
+        Ejecuta un intento de inserción.
+        Salida: True si aceptó una partícula, False si se alcanzó phi_0 o se llenó n_max.
+        """
+        if self.n >= self.n_max or (self.S_n / self.vol_caja) >= self.phi_0:
+            return False
+
+        for _ in range(max_reintentos_overlap):
+            candidatos = self.rng.uniform(
+                low=[0.0, 0.0, 0.0],
+                high=[self.Lx, self.Ly, self.Lz],
+                size=(self.M, 3),
+            )
+
+            phi_locs = _evaluar_candidatos_paralelo(
+                candidatos,
+                self.pos,
+                self.vol,
+                self.n,
+                self.Lx,
+                self.Ly,
+                self.r_cut,
+                self.ncx,
+                self.ncy,
+                self.ncz,
+                self.cell_start,
+                self.cell_end,
+                self.inv_2sigma2,
+                self.prefactor_norm,
+            )
+
+            mejor_k = int(np.argmin(phi_locs))
+            rx, ry, rz = candidatos[mejor_k]
+
+            V_new = float(self.sample_vol_fn(self.rng))
+            r_new = ((3.0 * V_new) / (4.0 * math.pi)) ** (1.0 / 3.0)
+
+            if (self.S_n + V_new) / self.vol_caja > self.phi_0 + self.tol:
+                return False
+
+            choca = _chequear_overlap(
+                rx,
+                ry,
+                rz,
+                r_new,
+                self.pos,
+                self.rad,
+                self.n,
+                self.Lx,
+                self.Ly,
+                self.r_cut,
+                self.ncx,
+                self.ncy,
+                self.ncz,
+                self.cell_start,
+                self.cell_end,
+            )
+
+            if not choca:
+                c = self._coord_a_celda_id(rx, ry, rz)
+                pos_escritura = self._insertar_en_bloque_actual(self.n, c)
+
+                self.pos[pos_escritura, 0] = rx
+                self.pos[pos_escritura, 1] = ry
+                self.pos[pos_escritura, 2] = rz
+                self.vol[pos_escritura] = V_new
+                self.rad[pos_escritura] = r_new
+                self.cell_id[pos_escritura] = c
+
+                self.n += 1
+                self.S_n += V_new
+                self._inserciones_desde_rebuild += 1
+
+                if self._inserciones_desde_rebuild >= self.rebuild_every:
+                    self.reconstruir_bloques_memoria()
+
+                return True
+
+        return True
+
+    def ejecutar(self, callback_checkpoint=None, cada_n=5000):
+        """
+        Corre el llenado hasta alcanzar phi_0.
+        Salida: diccionario con pos, vol, rad, phi_global y n finales.
+        """
+        while self.paso():
+            if callback_checkpoint is not None and (self.n % cada_n == 0) and self.n > 0:
+                callback_checkpoint(self)
+
+        self.reconstruir_bloques_memoria()
+        return {
+            "n": self.n,
+            "phi_global": self.S_n / self.vol_caja,
+            "pos": self.pos[: self.n],
+            "vol": self.vol[: self.n],
+            "rad": self.rad[: self.n],
+        }
+
+```
+
+### Un detalle a tener en cuenta al probarlo
+
+* **El primer llamado a `_evaluar_candidatos_paralelo` tarda unos segundos** porque Numba compila la función en ese momento; a partir del segundo paso ya corre compilado.
+* Si en algún momento querés desactivar la paralelización para depurar o comparar tiempos, podés cambiar `prange(M)` por `range(M)` en `_evaluar_candidatos_paralelo`.

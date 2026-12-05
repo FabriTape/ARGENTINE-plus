@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Entornos virtuales
+.venv/
+venv/
+
+# Salidas regenerables
+figures/
+ocr_output/
+
+# Datos crudos y procesados (se regeneran o son pesados)
+data/raw/*
+data/processed/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+
+# Papers y PDFs de terceros
+papers/
+*.pdf
+
+# Config local de OpenCode
+.opencode/
+
+# Temporales
+*.log
+*.tmp
+.DS_Store
