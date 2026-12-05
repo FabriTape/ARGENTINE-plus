@@ -3,6 +3,9 @@ import math
 import random
 from numba import njit
 
+# Correccion analitica de la truncacion gaussiana a 3 sigma: 1/P_3(3).
+NORM_3SIGMA = 1.03017473
+
 # =============================================================================
 # 1. FÍSICA DE CONTACTO COHESIVO (JKR / DMT)
 # =============================================================================
@@ -136,14 +139,19 @@ class LinkedCellGrid:
 # =============================================================================
 
 @njit
-def _splat_particle_jit(F, pos, radius, h, ng, sigma, periodic, L, peso):
+def _splat_particle_jit(F, pos, radius, h, ng, c_sigma, periodic, L, peso):
     """Inyecta el aporte de densidad gaussiana de un grano en el campo F tridimensional.
 
-    `peso` multiplica el aporte. Se usa +1 para sumar y -1 para restar la
-    contribucion de un ghost sin necesidad de una segunda grilla.
+    sigma_i = c_sigma * radius: cada grano y cada ghost usan su propio ancho.
+    La normalizacion de truncacion a 3 sigma se aplica por particula, de modo
+    que la integral discreta de cada kernel aproxima su volumen geometrico.
+
+    `peso` multiplica el aporte: +1 suma, -1 resta (para quitar ghosts sin
+    duplicar la grilla).
     """
     x, y, z = pos[0], pos[1], pos[2]
     V = (4.0 / 3.0) * math.pi * (radius**3)
+    sigma = c_sigma * radius
 
     r_cut = 3.0 * sigma
     r_cut2 = r_cut * r_cut
@@ -201,7 +209,7 @@ def _splat_particle_jit(F, pos, radius, h, ng, sigma, periodic, L, peso):
 
                 dist2 = dx*dx + dy*dy + dz*dz
                 if dist2 <= r_cut2:
-                    F[kx_wrapped, ky_wrapped, kz_wrapped] += peso * V * pref * math.exp(-dist2 * inv_2sigma2)
+                    F[kx_wrapped, ky_wrapped, kz_wrapped] += peso * NORM_3SIGMA * V * pref * math.exp(-dist2 * inv_2sigma2)
 
 # =============================================================================
 # 4. MIN-HEAP PLANO Y ESTRUCTURA LAZY JIT
@@ -344,13 +352,6 @@ def generar_ghost_grains_esfera(centro, R_agg, radio_grano, cobertura=0.75):
 # 6. MOTOR DE ENSAMBLAJE DE AGREGADOS ESFÉRICOS
 # =============================================================================
 
-def sigma_bisdisperso(N_s, N_l, r_s, r_l):
-    """Suavizado global: sigma = 0.455 * 2.5 * <r>_N, con <r>_N el promedio
-    de radios ponderado por número."""
-    r_mean = (N_s * r_s + N_l * r_l) / (N_s + N_l)
-    return 0.455 * 2.5 * r_mean
-
-
 @njit
 def _reconstruir_heap_jit(grid_pos, F, h, ng, heap_dens, heap_idxs, count):
     """Reconstruye el heap con todos los granos colocados.
@@ -373,6 +374,7 @@ def generar_agregado_esferico_produccion(
     r_s=0.4,
     r_l=1.6,
     R_agg=30.0,
+    c_sigma=1.0,
     n_intentos=32,
     cobertura_ghosts=1.0,
     T=1e5,
@@ -389,6 +391,10 @@ def generar_agregado_esferico_produccion(
     par padre-candidata. Los vecinos no-padre se controlan con contacto duro
     (delta_tol = 0).
 
+    Suavizado por grano: sigma_i = c_sigma * r_i. La normalizacion de
+    truncacion a 3 sigma se aplica dentro de `_splat_particle_jit`, por
+    particula y por ghost.
+
     F se construye con granos reales + ghosts durante el crecimiento (el heap
     necesita ver la capa externa). Al final se restan los ghosts, de modo que
     el F devuelto contiene solo granos reales. El volumen de los ghosts se
@@ -398,7 +404,6 @@ def generar_agregado_esferico_produccion(
     """
     N_total = int(N_s + N_l)
     r_max = max(r_s, r_l)
-    sigma = sigma_bisdisperso(N_s, N_l, r_s, r_l)
 
     L_box = 2.0 * (R_agg + 4.0 * r_max)
     centro = np.array([L_box / 2.0, L_box / 2.0, L_box / 2.0], dtype=np.float64)
@@ -426,7 +431,7 @@ def generar_agregado_esferico_produccion(
 
     # Semilla grande: inicia el esqueleto.
     p0 = grid.insert_particle(centro, r_l)
-    _splat_particle_jit(F, centro, r_l, h_vec, ng_vec, sigma,
+    _splat_particle_jit(F, centro, r_l, h_vec, ng_vec, c_sigma,
                         (False, False, False), L_vec, 1.0)
 
     heap_dens = np.zeros(capacidad * 10, dtype=np.float64)
@@ -497,7 +502,7 @@ def generar_agregado_esferico_produccion(
 
         if nueva_pos[0] > -1e8:
             p_nuevo = grid.insert_particle(nueva_pos, r_cand)
-            _splat_particle_jit(F, nueva_pos, r_cand, h_vec, ng_vec, sigma,
+            _splat_particle_jit(F, nueva_pos, r_cand, h_vec, ng_vec, c_sigma,
                                 (False, False, False), L_vec, 1.0)
             if fase == 1:
                 n_l_col += 1
@@ -519,7 +524,7 @@ def generar_agregado_esferico_produccion(
                     np.linalg.norm(ghost_pos[:n_ghost] - gpos, axis=1)
                 ) >= 2.0 * r_g:
                     ghost_pos[n_ghost] = gpos
-                    _splat_particle_jit(F, gpos, r_g, h_vec, ng_vec, sigma,
+                    _splat_particle_jit(F, gpos, r_g, h_vec, ng_vec, c_sigma,
                                         (False, False, False), L_vec, 1.0)
                     n_ghost += 1
 
@@ -538,7 +543,7 @@ def generar_agregado_esferico_produccion(
 
     # Devolver F con solo granos reales: restar la contribucion de los ghosts.
     for i in range(n_ghost):
-        _splat_particle_jit(F, ghost_pos[i], r_g, h_vec, ng_vec, sigma,
+        _splat_particle_jit(F, ghost_pos[i], r_g, h_vec, ng_vec, c_sigma,
                             (False, False, False), L_vec, -1.0)
 
     return (

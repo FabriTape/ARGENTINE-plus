@@ -23,10 +23,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from generador import (
-    generar_agregado_esferico_produccion,
-    sigma_bisdisperso,
-)
+from generador import generar_agregado_esferico_produccion
 
 
 # =============================================================================
@@ -39,8 +36,8 @@ R_S = 0.4
 R_L = 1.6
 Q_NUMERICO = (R_L / R_S) ** 3   # 64: fija phi_s = phi_l
 FACTOR_H = 0.5                  # h = 0.5 * r_s
+C_SIGMA = 1.0                   # sigma_i = C_SIGMA * r_i
 N_ANILLOS = 15
-NORM_TRUNC = 1.03017473
 R_BULK_MIN = 1.0
 N_BINS_DERIVADA = 30
 N_BINS_RADIALES = 2000
@@ -64,18 +61,16 @@ def construir_grilla(R_agg, r_s, r_max, factor_h):
     return L_box, n_vox, h
 
 
-def generar_campo_densidad(N_s, N_l, r_s, r_l, R_agg):
+def generar_campo_densidad(N_s, N_l, r_s, r_l, R_agg, c_sigma):
     """Genera el agregado y devuelve (F, pos, rad, ghosts, centro).
 
     F viene del generador conteniendo solo granos reales (los ghosts ya fueron
-    restados). sigma es constante para ambas especies, asi que la correccion
-    de truncacion se aplica una sola vez.
+    restados). Cada particula lleva su propia normalizacion de truncacion
+    dentro del splat, con sigma_i = c_sigma * r_i.
     """
-    F, pos, rad, ghosts, centro = generar_agregado_esferico_produccion(
-        N_s, N_l, r_s, r_l, R_agg
+    return generar_agregado_esferico_produccion(
+        N_s, N_l, r_s, r_l, R_agg, c_sigma=c_sigma
     )
-    F *= NORM_TRUNC
-    return F, pos, rad, ghosts, centro
 
 
 def distancias_al_centro(n_vox, h, centro):
@@ -437,21 +432,31 @@ def main(n_particulas=None, output_dir=FIGS):
 
     N_l = int(round(0.5 * PHI_OBJETIVO * V_agg / v_l))
     N_s = int(round(Q_NUMERICO * N_l))
-    sigma = sigma_bisdisperso(N_s, N_l, R_S, R_L)
     r_max = max(R_S, R_L)
+    sigma_s = C_SIGMA * R_S
+    sigma_l = C_SIGMA * R_L
 
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
     print(f"N_s={N_s}  N_l={N_l}  N={N_s + N_l}  q={N_s / N_l:.3f}")
-    print(f"sigma={sigma:.6f}  h=0.5*r_s={0.5 * R_S:.3f}  s=sigma/h={sigma / (FACTOR_H * R_S):.3f}")
+    print(
+        f"c_sigma={C_SIGMA}  sigma_s={sigma_s:.4f}  sigma_l={sigma_l:.4f}  "
+        f"s_s={sigma_s / (FACTOR_H * R_S):.3f}  s_l={sigma_l / (FACTOR_H * R_S):.3f}"
+    )
 
     L_box, n_vox, h = construir_grilla(R_AGG, R_S, r_max, FACTOR_H)
     V_vox = h ** 3
+    cell_size = 2.0 * r_max * 1.5
+    d_cell = L_box / int(L_box / cell_size)
     print("L:", L_box, "n_vox:", n_vox, "h:", h)
+    print(
+        f"cell_size={cell_size:.4f}  2*r_max={2.0 * r_max:.4f}  "
+        f"d_cell={d_cell:.4f}  cumple={d_cell >= 2.0 * r_max}"
+    )
 
     F, pos, rad, ghosts, centro = generar_campo_densidad(
-        N_s, N_l, R_S, R_L, R_AGG
+        N_s, N_l, R_S, R_L, R_AGG, C_SIGMA
     )
     n_s_col = int(np.isclose(rad, R_S).sum())
     n_l_col = int(np.isclose(rad, R_L).sum())
@@ -467,7 +472,7 @@ def main(n_particulas=None, output_dir=FIGS):
         F, dist2, R_AGG, N_ANILLOS, V_vox
     )
 
-    # Conservacion del campo real (F ya trae NORM_TRUNC y no incluye ghosts).
+    # Conservacion del campo real (F ya viene normalizado por particula y no incluye ghosts).
     vol_real_grilla = np.sum(F) * V_vox
     vol_real_teorico = n_s_col * v_s + n_l_col * v_l
     print("Volumen real integrado de F:", vol_real_grilla)
