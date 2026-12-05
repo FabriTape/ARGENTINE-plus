@@ -27,8 +27,9 @@ Fecha: 2026-12-05. Árbol de trabajo, sin control de versiones.
 ## Parámetros
 
 `r_s = 0.4 µm`, `r_l = 1.6 µm`, `q = 64`, `φ = 0.35` (φ_s = φ_l = 0.175),
-`σ = 0.455·2.5·⟨r⟩_N = 0.476 µm`, `h = 0.5·r_s`, `NORM_TRUNC = 1.03017473`,
-`delta_tol = 0`, `T = 1e-7`, `cobertura_ghosts = 1.0`.
+`σ_i = c_σ·r_i` con `c_σ = 1.0` (`σ_s = 0.4`, `σ_l = 1.6` µm), `h = 0.5·r_s`,
+`NORM_3SIGMA = 1.03017473` dentro del splat (por partícula y por ghost),
+`delta_tol = 0`, `T = 1e5`, `cobertura_ghosts = 1.0`.
 
 ## Entorno
 
@@ -110,3 +111,40 @@ crece como `r³`: ≈3, 19, 52, 101, 167, 249, 347, 462, 593, 741.
 Lectura: `⟨Z_l⟩` es plano ≈2 en el interior; la última cáscara cae a 1.73
 por falta de vecinos fuera de `R_agg`; la primera (≈3 grandes) es ruido.
 `⟨Z_l⟩ ≈ 2` es una red ramificada, no un empaquetamiento denso de grandes.
+
+## Rediseño σ_i = c_σ·r_i (R_agg = 40)
+
+Cambios: `_splat_particle_jit` calcula `σ_i = c_sigma·radius` y aplica
+`NORM_3SIGMA` por partícula; se eliminó el factor global `F *= NORM_TRUNC`.
+`generar_agregado_esferico_produccion` recibe `c_sigma=1.0`.
+
+Verificación:
+
+- `cell_size = 4.80`, `2·r_max = 3.20`, `d_cell = 4.884` → cumple.
+- Colocadas: 177710/177710 (100 %), `q_col = 64`.
+- `φ = 0.3500`, `φ_s = φ_l = 0.1750`.
+- Conservación real: `∫F dV / ΣV_i = 1.0000014`.
+- Conservación real+ghosts: `110132.741 / 110132.610 = 1.0000012`.
+- `⟨Z⟩ = 2.0009`, `⟨Z_s⟩ = 1.6124`, `⟨Z_l⟩ = 26.8672`.
+- Pares: `ss = 107067`, `ll = 2733`, `sl = 67989`.
+- `⟨Z_ll⟩ = 1.9993`, `⟨Z_sl⟩_l = 24.868`, `⟨Z_ss⟩ = 1.224`,
+  `⟨Z_sl⟩_s = 0.389`.
+- Conectividad l–l: 1 componente, 2734/2734 (100 %), 0 aislados.
+
+Perfil `⟨Z_l⟩(r)`: 28.0, 27.1, 28.2, 27.2, 27.1, 27.2, 26.9, 27.2, 26.2,
+27.0 para las 10 cáscaras. Plano: no hay gradiente radial. `⟨Z_s⟩(r)` varía
+entre 1.16 y 1.73; la primera cáscara (≈3 grandes) es ruido.
+
+Contraste con σ global (commit anterior), mismo T=1e-7 aislado en R=20:
+
+| σ | `⟨Z_l⟩` | pares sl |
+|---|---|---|
+| global 0.476 | 2.008 | 23 |
+| σ_i = r_i | 28.78 | 9161 |
+
+El rediseño cambia la morfología: con σ global los chicos casi no tocaban a
+los grandes; con σ_i los recubren (`Z_l ≈ 27`, máximo geométrico ≈
+`4(r_l/r_s)² = 64`). El campo `F` deja de ser una medida de fracción de
+volumen comparable entre especies cuando `σ_i ∝ r_i`: el pico del kernel es
+constante pero el ancho cambia, y el criterio de mínima densidad del heap
+deja de ser neutral. La conservación de volumen sí se mantiene.
