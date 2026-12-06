@@ -38,13 +38,14 @@ R_S = 0.4
 R_L = 1.6
 Q_NUMERICO = (R_L / R_S) ** 3   # 64: fija phi_s = phi_l
 FACTOR_H = 0.5                  # h = 0.5 * r_s
-C_SIGMA = 1.5                   # sigma_i = C_SIGMA * r_i
+C_SIGMA = 1.25                  # sigma_i = C_SIGMA * r_i (elegido tras barrido)
 T_SELECCION = 1e-2              # temperatura adimensional de la ruleta
 SEED = 42                       # semilla reproducible (Python, NumPy y Numba)
 N_ANILLOS = 15
 R_BULK_MIN = 1.0
 N_BINS_DERIVADA = 30
 N_BINS_RADIALES = 2000
+ANCHO_VENTANA_GEO = 2.0 * R_L   # 3.2 um (1 diametro grande) para dM_i/dV geometrico
 
 FIGS = Path("figures")
 
@@ -53,13 +54,14 @@ FIGS = Path("figures")
 # Construcción de la grilla y del campo de densidad
 # =============================================================================
 
-def construir_grilla(R_agg, r_s, r_max, factor_h):
+def construir_grilla(R_agg, r_s, r_max, factor_h, c_sigma=1.0):
     """Devuelve (L_box, n_vox, h) para una caja cúbica que contiene el agregado.
 
     Se usa la misma caja y la misma resolucion que el generador para que las
     dos grillas sean comparables.
     """
-    L_box = 2.0 * (R_agg + 4.0 * r_max)
+    margen_caja = max(4.0, 3.0 * c_sigma - 1.0) * r_max
+    L_box = 2.0 * (R_agg + margen_caja)
     n_vox = int(L_box / (factor_h * r_s))
     h = L_box / n_vox
     return L_box, n_vox, h
@@ -463,15 +465,15 @@ def perfil_phi_geometrico(
     r_s,
     r_l,
     n_bins=N_BINS_RADIALES,
-    n_bins_derivada=N_BINS_DERIVADA,
+    ancho_ventana_um=None,
     r_bulk_min=R_BULK_MIN,
 ):
     """Calcula M_i(r) exacto y la derivada continua dM_i/dV por especie.
 
     M_i(R) = integral de chi_i(x) dV sobre |x-c| <= R, evaluada en forma
     exacta por interseccion esfera-bola sobre una grilla radial fina.
-    La derivada phi_i(r) = dM_i/dV se toma por ventana deslizante con el mismo
-    criterio que `graficar_diagnostico` (`paso = max(1, len(V) // n_bins_derivada)`).
+    La derivada phi_i(r) = dM_i/dV se toma por ventana deslizante de ancho
+    fisico `ancho_ventana_um` (por defecto 2*r_l, un diametro de grano grande).
     """
     dists = np.linalg.norm(pos - centro, axis=1)
     r = np.linspace(0.0, R_agg, n_bins + 1)
@@ -492,7 +494,9 @@ def perfil_phi_geometrico(
         "tot": _ajustar_recta_bulk(V, M_tot, zona_bulk),
     }
 
-    paso = max(1, len(V) // int(n_bins_derivada))
+    if ancho_ventana_um is None:
+        ancho_ventana_um = 2.0 * r_l
+    paso = max(1, min(int(round(ancho_ventana_um / dr)), int(n_bins)))
     dV = V[paso:] - V[:-paso]
     r_c = 0.5 * (r[paso:] + r[:-paso])
     phi_s = (M_s[paso:] - M_s[:-paso]) / dV
@@ -628,7 +632,7 @@ def resumen_bulk_perfil(perfil, r_min, r_max_bulk):
 
     en_bulk = (perfil["r"] >= r_min) & (perfil["r"] <= r_max_bulk)
     res = {}
-    for clave in ("s", "l"):
+    for clave in ("s", "l", "tot"):
         M_lo = float(np.interp(r_min, r_grid, perfil[f"M_{clave}"]))
         M_hi = float(np.interp(r_max_bulk, r_grid, perfil[f"M_{clave}"]))
         media = (M_hi - M_lo) / dV_bulk
@@ -672,7 +676,7 @@ def main(n_particulas=None, output_dir=FIGS):
     )
     print(f"T_seleccion={T_SELECCION:g}  seed={SEED}")
 
-    L_box, n_vox, h = construir_grilla(R_AGG, R_S, r_max, FACTOR_H)
+    L_box, n_vox, h = construir_grilla(R_AGG, R_S, r_max, FACTOR_H, c_sigma=C_SIGMA)
     V_vox = h ** 3
     cell_size = 2.0 * r_max * 1.5
     d_cell = L_box / int(L_box / cell_size)
@@ -733,7 +737,7 @@ def main(n_particulas=None, output_dir=FIGS):
     # phi por especie: acumulada geometrica exacta y derivada continua
     # ------------------------------------------------------------------
     perfil_geo = perfil_phi_geometrico(
-        pos, rad, centro, R_AGG, R_S, R_L
+        pos, rad, centro, R_AGG, R_S, R_L, ancho_ventana_um=ANCHO_VENTANA_GEO
     )
     p_tot, _ = perfil_geo["fits"]["tot"]
     p_s, _ = perfil_geo["fits"]["s"]

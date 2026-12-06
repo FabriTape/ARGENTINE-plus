@@ -444,3 +444,22 @@ Comando: `python3 grafico_phi.py` (perfilado con `time.perf_counter` y `resource
   - Perfil radial `⟨Z_l⟩(r)` (10 cáscaras): `29.00, 27.59, 28.22, 28.00, 28.49, 28.25, 28.33, 28.18, 28.10, 26.70` (estable en el interior; caída leve en la cáscara externa).
 - **Conectividad del esqueleto grande (`l–l`):** 1 componente conexa, `2734 / 2734` (100 %), `0.0000` aislados.
 - **Salidas generadas:** `data/processed/perfil_phi_geo_R40_csig1.5_T0.01_s42.csv`, `figures/plot_nuevo.png`, `figures/densidad_por_especie_acum.png`, `figures/densidad_r.png`, `figures/histograma_Z.png`.
+
+## Selección definitiva de $c_\sigma = 1.25$ tras el barrido paramétrico (R_agg = 40, Δr = 3.20 µm)
+
+Fecha: 2026-12-06. El barrido completo en $c_\sigma \in [0.50, 2.00]$ (3 semillas por punto a $R_{\text{agg}} = 30$, ventana fija $\Delta r = 2 r_\ell = 3.20\,\mu\text{m}$, `tools/barrido_csigma.py`) y su análisis físico detallado están documentados en `notes/barrido_csigma_bidisperso.md`.
+
+### Cambios aplicados tras el barrido
+- `generador.py`: `c_sigma = 1.25` por defecto y margen dinámico de caja `margen_caja = max(4.0, 3.0 * c_sigma - 1.0) * r_max` (sin cambios para $c_\sigma \le 5/3$; evita recorte de colas reales para $c_\sigma > 5/3$).
+- `grafico_phi.py`: `C_SIGMA = 1.25`, `ANCHO_VENTANA_GEO = 2.0 * R_L` (`3.20 µm`, 1 diámetro grande) para la derivada deslizante geométrica, `construir_grilla` alineado con `margen_caja`, y `resumen_bulk_perfil` extendido para incluir `"tot"`.
+- `tools/barrido_csigma.py`: script reproducible del barrido en $c_\sigma$.
+
+### Verificación final de cierre (`R_agg = 40.0`, `c_σ = 1.25`, `T = 1e-2`, `SEED = 42`, `Δr = 3.20 µm`)
+- **Tiempo / Memoria:** `69.81 s`, pico RSS `1854.5 MiB`.
+- **Colocación y conservación:** `177 710 / 177 710` (100 %), `q_col = 64.00`, `ghosts = 1168`, `ratio_real = 0.9999958`, fracción sólida en $r < R_{\text{agg}}$ igual a `1.000000` en ambas especies.
+- **Ajustes lineales en `[1.0, 38.4] µm`:** `φ_0` de `F` = `0.3595`; acumulada geométrica `φ_{0,s} = 0.1813`, `φ_{0,l} = 0.1789`, `φ_{0,tot} = 0.3602`.
+- **Bulk exacto:**
+  - `[1.0, 36.80] µm` (`R − 2 r_l`): `φ_s = 0.1797 ± 0.0100`, `φ_l = 0.1797 ± 0.0186`, total `0.3594`.
+  - `[1.0, 33.60] µm` (`R − 4 r_l`): `φ_s = 0.1847 ± 0.0047`, `φ_l = 0.1742 ± 0.0088`, total `0.3590`.
+- **Coordinación y conectividad:** `⟨Z⟩ = 2.0003`, `⟨Z_s⟩ = 1.5897`, `⟨Z_l⟩ = 28.2787`, pares `ss = 103 159`, `ll = 2733`, `sl = 71 848`, `1` componente conexa `l–l` (`2734 / 2734`, `0` aislados).
+- **CSV de salida:** `data/processed/perfil_phi_geo_R40_csig1.25_T0.01_s42.csv`.

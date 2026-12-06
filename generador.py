@@ -381,7 +381,7 @@ def generar_agregado_esferico_produccion(
     r_s=0.4,
     r_l=1.6,
     R_agg=30.0,
-    c_sigma=1.0,
+    c_sigma=1.25,
     n_intentos=32,
     cobertura_ghosts=1.0,
     T=1e-2,
@@ -423,7 +423,8 @@ def generar_agregado_esferico_produccion(
     N_total = int(N_s + N_l)
     r_max = max(r_s, r_l)
 
-    L_box = 2.0 * (R_agg + 4.0 * r_max)
+    margen_caja = max(4.0, 3.0 * c_sigma - 1.0) * r_max
+    L_box = 2.0 * (R_agg + margen_caja)
     centro = np.array([L_box / 2.0, L_box / 2.0, L_box / 2.0], dtype=np.float64)
 
     n_voxels = int(L_box / (0.5 * r_s))
