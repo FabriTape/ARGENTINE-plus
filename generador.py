@@ -353,6 +353,13 @@ def generar_ghost_grains_esfera(centro, R_agg, radio_grano, cobertura=0.75):
 # =============================================================================
 
 @njit
+def _fijar_semilla_jit(seed):
+    """Fija los generadores pseudoaleatorios internos de Numba."""
+    random.seed(seed)
+    np.random.seed(seed)
+
+
+@njit
 def _reconstruir_heap_jit(grid_pos, F, h, ng, heap_dens, heap_idxs, count):
     """Reconstruye el heap con todos los granos colocados.
 
@@ -377,10 +384,11 @@ def generar_agregado_esferico_produccion(
     c_sigma=1.0,
     n_intentos=32,
     cobertura_ghosts=1.0,
-    T=1e5,
+    T=1e-2,
     Y=70e9,
     nu=0.17,
     gamma=0.025,
+    seed=None,
 ):
     """Genera un agregado esférico bisdisperso en dos fases.
 
@@ -395,6 +403,10 @@ def generar_agregado_esferico_produccion(
     truncacion a 3 sigma se aplica dentro de `_splat_particle_jit`, por
     particula y por ghost.
 
+    Si `seed` no es None, fija los generadores pseudoaleatorios de Python,
+    NumPy y Numba para obtener realizaciones 100 % reproducibles (incluidos
+    los ghosts).
+
     F se construye con granos reales + ghosts durante el crecimiento (el heap
     necesita ver la capa externa). Al final se restan los ghosts, de modo que
     el F devuelto contiene solo granos reales. El volumen de los ghosts se
@@ -402,6 +414,12 @@ def generar_agregado_esferico_produccion(
 
     Devuelve (F, pos, rad, ghosts, centro).
     """
+    if seed is not None:
+        s = int(seed)
+        random.seed(s)
+        np.random.seed(s)
+        _fijar_semilla_jit(s)
+
     N_total = int(N_s + N_l)
     r_max = max(r_s, r_l)
 

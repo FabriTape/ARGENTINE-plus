@@ -6,15 +6,18 @@ Uso:
 Salidas:
     figures/densidad_r.png
     figures/plot_nuevo.png
+    figures/densidad_por_especie_acum.png
     figures/histograma_Z.png
 
 La organización es deliberada: parámetros arriba, funciones con una
 responsabilidad cada una, y `main()` como único punto de entrada.
 """
 
+import math
 from pathlib import Path
 
 import numpy as np
+from numba import njit
 from scipy.spatial import cKDTree
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
@@ -24,7 +27,6 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from generador import generar_agregado_esferico_produccion
-
 
 # =============================================================================
 # Parámetros del experimento
@@ -36,7 +38,9 @@ R_S = 0.4
 R_L = 1.6
 Q_NUMERICO = (R_L / R_S) ** 3   # 64: fija phi_s = phi_l
 FACTOR_H = 0.5                  # h = 0.5 * r_s
-C_SIGMA = 1.0                   # sigma_i = C_SIGMA * r_i
+C_SIGMA = 1.5                   # sigma_i = C_SIGMA * r_i
+T_SELECCION = 1e-2              # temperatura adimensional de la ruleta
+SEED = 42                       # semilla reproducible (Python, NumPy y Numba)
 N_ANILLOS = 15
 R_BULK_MIN = 1.0
 N_BINS_DERIVADA = 30
@@ -61,7 +65,8 @@ def construir_grilla(R_agg, r_s, r_max, factor_h):
     return L_box, n_vox, h
 
 
-def generar_campo_densidad(N_s, N_l, r_s, r_l, R_agg, c_sigma):
+def generar_campo_densidad(N_s, N_l, r_s, r_l, R_agg, c_sigma,
+                           T=T_SELECCION, seed=SEED):
     """Genera el agregado y devuelve (F, pos, rad, ghosts, centro).
 
     F viene del generador conteniendo solo granos reales (los ghosts ya fueron
@@ -69,7 +74,7 @@ def generar_campo_densidad(N_s, N_l, r_s, r_l, R_agg, c_sigma):
     dentro del splat, con sigma_i = c_sigma * r_i.
     """
     return generar_agregado_esferico_produccion(
-        N_s, N_l, r_s, r_l, R_agg, c_sigma=c_sigma
+        N_s, N_l, r_s, r_l, R_agg, c_sigma=c_sigma, T=T, seed=seed
     )
 
 
@@ -121,6 +126,20 @@ def histograma_radial(F, dist2, R_agg, n_anillos, V_vox):
     return densidad_F, densidad_r, delta_r
 
 
+def _ajustar_recta_bulk(V, M, zona_bulk):
+    """Ajusta M(V) = pendiente * V + intercepto en la zona bulk, reescalando."""
+    if np.count_nonzero(zona_bulk) < 2:
+        raise ValueError("La zona bulk tiene menos de dos puntos; no se puede ajustar.")
+    V_bulk = V[zona_bulk]
+    M_bulk = M[zona_bulk]
+    escala_V = V_bulk.max()
+    escala_M = M_bulk.max()
+    if escala_V <= 0.0 or escala_M <= 0.0:
+        return 0.0, 0.0
+    p, q = np.polyfit(V_bulk / escala_V, M_bulk / escala_M, deg=1)
+    return float(p * escala_M / escala_V), float(q * escala_M)
+
+
 def diagnostico_acumulativo(F, dist2, V_vox, R_agg, r_grano, n_bins=N_BINS_RADIALES):
     """Ordena la masa por radio mediante bins radiales y ajusta phi_0 en el bulk.
 
@@ -147,16 +166,7 @@ def diagnostico_acumulativo(F, dist2, V_vox, R_agg, r_grano, n_bins=N_BINS_RADIA
     V = (4.0 / 3.0) * np.pi * r ** 3
 
     zona_bulk = (r >= R_BULK_MIN) & (r <= (R_agg - r_grano))
-    if np.count_nonzero(zona_bulk) < 2:
-        raise ValueError("La zona bulk tiene menos de dos puntos; no se puede ajustar.")
-
-    V_bulk = V[zona_bulk]
-    M_bulk = M[zona_bulk]
-    escala_V = V_bulk.max()
-    escala_M = M_bulk.max()
-    p, q = np.polyfit(V_bulk / escala_V, M_bulk / escala_M, deg=1)
-    pendiente = p * escala_M / escala_V
-    intercepto = q * escala_M
+    pendiente, intercepto = _ajustar_recta_bulk(V, M, zona_bulk)
     return r, M, V, zona_bulk, pendiente, intercepto
 
 def conectividad_esqueleto_grande(pos, rad, r_l, tol=1e-4):
@@ -303,6 +313,7 @@ def graficar_cordiancion(Z, Z_medio, ruta):
     plt.legend()
     plt.tight_layout()
     plt.savefig(ruta)
+    plt.close()
 
 def graficar_perfil_radial(densidad_r, ruta):
     fig, ax = plt.subplots()
@@ -369,52 +380,267 @@ def graficar_diagnostico(r, M, V, zona_bulk, pendiente, intercepto, ruta):
     fig.savefig(ruta, dpi=150)
     plt.close(fig)
 
-def perfil_radial_por_especie(pos, rad, centro, R_agg, r_s, r_l, n_casc=10):
-    """Calcula phi_s(r) y phi_l(r) en n_casc cáscaras concéntricas [r_in, r_out].
+@njit
+def _acumulada_geometrica_jit(dists, rads, R_agg, n_bins):
+    """Volumen solido geometrico exacto M(r_k) dentro de |x - c| <= r_k.
 
-    Usa centros de partículas dentro de cada cáscara; conviene elegir n_casc
-    de modo que el espesor de cáscara sea comparable a varios radios grandes
-    para reducir fluctuaciones discretas.
+    Evalua r_k = k * (R_agg / n_bins) para k = 0..n_bins. Usa un arreglo de
+    diferencias para la cola constante r_k >= d_j + a_j (aporte v_j) y la
+    formula exacta de lente esferica solo en la banda |d_j - a_j| < r_k < d_j + a_j.
     """
-    bordes = np.linspace(0.0, R_agg, n_casc + 1)
-    r_centros = 0.5 * (bordes[1:] + bordes[:-1])
-    vol_casc = (4.0 / 3.0) * np.pi * (bordes[1:] ** 3 - bordes[:-1] ** 3)
+    n_pts = n_bins + 1
+    dr = R_agg / n_bins
+    parcial = np.zeros(n_pts, dtype=np.float64)
+    diff_completo = np.zeros(n_pts, dtype=np.float64)
 
+    for j in range(len(dists)):
+        d = dists[j]
+        a = rads[j]
+        v_j = (4.0 / 3.0) * math.pi * a * a * a
+
+        # 1. Cola completa: para todo k >= k_hi el grano queda entero dentro.
+        r_hi = d + a
+        k_hi = int(math.ceil(r_hi / dr))
+        if k_hi < 0:
+            k_hi = 0
+        if k_hi < n_pts:
+            diff_completo[k_hi] += v_j
+
+        k_lim = k_hi if k_hi < n_pts else n_pts
+
+        # 2. Caso d < a (p. ej. la semilla en el origen): para r_k <= a - d
+        #    la bola de radio r_k esta contenida dentro del grano.
+        if d < a:
+            k_in_max = int(math.floor((a - d) / dr))
+            if k_in_max >= k_lim:
+                k_in_max = k_lim - 1
+            for k in range(1, k_in_max + 1):
+                rk = k * dr
+                parcial[k] += (4.0 / 3.0) * math.pi * rk * rk * rk
+            k_lo = k_in_max + 1
+            if k_lo < 1:
+                k_lo = 1
+        else:
+            k_lo = int(math.floor((d - a) / dr)) + 1
+            if k_lo < 1:
+                k_lo = 1
+
+        # 3. Interseccion parcial (lente esferica): |d - a| < r_k < d + a.
+        r_lo = abs(d - a)
+        for k in range(k_lo, k_lim):
+            rk = k * dr
+            if rk <= r_lo:
+                if d < a:
+                    parcial[k] += (4.0 / 3.0) * math.pi * rk * rk * rk
+                continue
+            if rk >= r_hi:
+                parcial[k] += v_j
+                continue
+            if d > 0.0:
+                parcial[k] += (
+                    math.pi
+                    * (rk + a - d) ** 2
+                    * (d * d + 2.0 * d * (a + rk) - 3.0 * (a - rk) ** 2)
+                    / (12.0 * d)
+                )
+            else:
+                r_min = a if a < rk else rk
+                parcial[k] += (4.0 / 3.0) * math.pi * r_min * r_min * r_min
+
+    M = np.empty(n_pts, dtype=np.float64)
+    acum_comp = 0.0
+    for k in range(n_pts):
+        acum_comp += diff_completo[k]
+        M[k] = parcial[k] + acum_comp
+    return M
+
+
+def perfil_phi_geometrico(
+    pos,
+    rad,
+    centro,
+    R_agg,
+    r_s,
+    r_l,
+    n_bins=N_BINS_RADIALES,
+    n_bins_derivada=N_BINS_DERIVADA,
+    r_bulk_min=R_BULK_MIN,
+):
+    """Calcula M_i(r) exacto y la derivada continua dM_i/dV por especie.
+
+    M_i(R) = integral de chi_i(x) dV sobre |x-c| <= R, evaluada en forma
+    exacta por interseccion esfera-bola sobre una grilla radial fina.
+    La derivada phi_i(r) = dM_i/dV se toma por ventana deslizante con el mismo
+    criterio que `graficar_diagnostico` (`paso = max(1, len(V) // n_bins_derivada)`).
+    """
     dists = np.linalg.norm(pos - centro, axis=1)
+    r = np.linspace(0.0, R_agg, n_bins + 1)
+    dr = R_agg / n_bins
+    V = (4.0 / 3.0) * np.pi * r ** 3
+
     mask_s = np.isclose(rad, r_s)
     mask_l = np.isclose(rad, r_l)
 
-    v_s = (4.0 / 3.0) * np.pi * (r_s ** 3)
-    v_l = (4.0 / 3.0) * np.pi * (r_l ** 3)
+    M_s = _acumulada_geometrica_jit(dists[mask_s], rad[mask_s], float(R_agg), int(n_bins))
+    M_l = _acumulada_geometrica_jit(dists[mask_l], rad[mask_l], float(R_agg), int(n_bins))
+    M_tot = M_s + M_l
 
-    phi_s_r = np.zeros(n_casc, dtype=np.float64)
-    phi_l_r = np.zeros(n_casc, dtype=np.float64)
+    zona_bulk = (r >= r_bulk_min) & (r <= (R_agg - r_l))
+    fits = {
+        "s": _ajustar_recta_bulk(V, M_s, zona_bulk),
+        "l": _ajustar_recta_bulk(V, M_l, zona_bulk),
+        "tot": _ajustar_recta_bulk(V, M_tot, zona_bulk),
+    }
 
-    for i in range(n_casc):
-        en_casc = (dists >= bordes[i]) & (dists < bordes[i + 1])
-        n_s_i = np.count_nonzero(en_casc & mask_s)
-        n_l_i = np.count_nonzero(en_casc & mask_l)
-        phi_s_r[i] = (n_s_i * v_s) / vol_casc[i]
-        phi_l_r[i] = (n_l_i * v_l) / vol_casc[i]
+    paso = max(1, len(V) // int(n_bins_derivada))
+    dV = V[paso:] - V[:-paso]
+    r_c = 0.5 * (r[paso:] + r[:-paso])
+    phi_s = (M_s[paso:] - M_s[:-paso]) / dV
+    phi_l = (M_l[paso:] - M_l[:-paso]) / dV
+    phi_tot = (M_tot[paso:] - M_tot[:-paso]) / dV
 
-    return r_centros, phi_s_r, phi_l_r, phi_s_r + phi_l_r
+    v_s = (4.0 / 3.0) * np.pi * r_s ** 3
+    v_l = (4.0 / 3.0) * np.pi * r_l ** 3
+    vol_s_tot = mask_s.sum() * v_s
+    vol_l_tot = mask_l.sum() * v_l
+
+    return {
+        "r": r_c,
+        "r_grid": r,
+        "V": V,
+        "M_s": M_s,
+        "M_l": M_l,
+        "M_tot": M_tot,
+        "zona_bulk": zona_bulk,
+        "fits": fits,
+        "phi_s": phi_s,
+        "phi_l": phi_l,
+        "phi_tot": phi_tot,
+        "dV": dV,
+        "dr": dr,
+        "paso": paso,
+        "ancho_um": paso * dr,
+        "frac_solido_dentro_s": float(M_s[-1] / vol_s_tot) if vol_s_tot > 0 else 1.0,
+        "frac_solido_dentro_l": float(M_l[-1] / vol_l_tot) if vol_l_tot > 0 else 1.0,
+    }
 
 
-def graficar_perfil_especies(r_c, phi_s_r, phi_l_r, phi_tot_r, phi_nom, ruta):
-    """Grafica phi_s(r), phi_l(r) y su suma frente al radio."""
-    fig, ax = plt.subplots(figsize=(7, 4.5))
-    ax.plot(r_c, phi_tot_r, "o-", lw=2, label=r"Total $\phi_s(r) + \phi_l(r)$")
-    ax.plot(r_c, phi_s_r, "s--", lw=1.8, label=r"Chicos $\phi_s(r)$")
-    ax.plot(r_c, phi_l_r, "^--", lw=1.8, label=r"Grandes $\phi_l(r)$")
-    ax.axhline(0.5 * phi_nom, color="gray", ls=":", label=fr"Nominal por especie ({0.5 * phi_nom:.3f})")
-    ax.set_xlabel(r"Radio $r$ [$\mu$m]")
-    ax.set_ylabel(r"Fracción de empaquetamiento local")
-    ax.set_title("Perfil radial por especie")
-    ax.legend()
-    ax.grid(True, alpha=0.3)
+def graficar_perfil_especies_acumulado(geo, phi_nom_especie, R_agg, r_l, ruta):
+    """Figura de dos paneles al estilo de plot_nuevo.png, desglosada por especie.
+
+    Panel izquierdo: volumen solido acumulado M_i(V) vs V(r) y ajustes en el bulk.
+    Panel derecho: derivada continua phi_i(r) = dM_i/dV por ventana deslizante.
+    """
+    V = geo["V"]
+    zb = geo["zona_bulk"]
+    p_tot, b_tot = geo["fits"]["tot"]
+    p_s, b_s = geo["fits"]["s"]
+    p_l, b_l = geo["fits"]["l"]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4.5))
+
+    # Panel A: M_i(V) vs V(r) y ajustes lineales en el bulk.
+    ax1.plot(V, geo["M_tot"], color="0.2", lw=2, label=r"Total $M_{\mathrm{tot}}(V)$")
+    ax1.plot(V, geo["M_s"], color="#257de0", lw=2, label=r"Chicos $M_s(V)$")
+    ax1.plot(V, geo["M_l"], color="#d63031", lw=2, label=r"Grandes $M_\ell(V)$")
+    ax1.plot(
+        V[zb], p_tot * V[zb] + b_tot, ls="--", color="0.2", lw=1.5, alpha=0.85,
+        label=fr"Ajuste total ($\phi_0 = {p_tot:.3f}$)",
+    )
+    ax1.plot(
+        V[zb], p_s * V[zb] + b_s, ls="--", color="#257de0", lw=1.5, alpha=0.85,
+        label=fr"Ajuste chicos ($\phi_{{0,s}} = {p_s:.3f}$)",
+    )
+    ax1.plot(
+        V[zb], p_l * V[zb] + b_l, ls="--", color="#d63031", lw=1.5, alpha=0.85,
+        label=fr"Ajuste grandes ($\phi_{{0,\ell}} = {p_l:.3f}$)",
+    )
+    ax1.set_xlabel(r"Volumen geométrico $V(r) = \frac{4}{3}\pi r^3$ [$\mu$m$^3$]")
+    ax1.set_ylabel(r"Volumen sólido acumulado $M_i(r)$ [$\mu$m$^3$]")
+    ax1.set_title("Volumen Sólido Acumulado por Especie")
+    ax1.legend(fontsize=8)
+    ax1.grid(True, alpha=0.3)
+
+    # Panel B: derivada continua dM_i/dV por ventana deslizante.
+    ax2.plot(geo["r"], geo["phi_tot"], color="0.2", lw=2,
+             label=r"Total $\phi_s(r) + \phi_\ell(r)$")
+    ax2.plot(geo["r"], geo["phi_s"], color="#257de0", lw=2,
+             label=r"Chicos $\phi_s(r) = dM_s/dV$")
+    ax2.plot(geo["r"], geo["phi_l"], color="#d63031", lw=2,
+             label=r"Grandes $\phi_\ell(r) = dM_\ell/dV$")
+    ax2.axhline(2.0 * phi_nom_especie, color="0.4", ls="--", lw=1.2,
+                label=fr"Nominal global ({2.0 * phi_nom_especie:.3f})")
+    ax2.axhline(phi_nom_especie, color="gray", ls=":", lw=1.4,
+                label=fr"Nominal por especie ({phi_nom_especie:.3f})")
+    ax2.axvline(R_agg - r_l, color="gray", ls="-.", lw=1.2,
+                label=r"Límite centros ($R_{\mathrm{agg}} - r_\ell$)")
+    ax2.set_xlabel(r"Radio $r$ [$\mu$m]")
+    ax2.set_ylabel(r"Densidad local $\phi_i(r)$")
+    ax2.set_title(
+        fr"Derivada Continua por Especie ($\Delta r = {geo['ancho_um']:.2f}\,\mu$m)"
+    )
+    ax2.set_ylim(0, max(0.55, p_tot * 1.5))
+    ax2.legend(fontsize=8)
+    ax2.grid(True, alpha=0.3)
+
     fig.tight_layout()
     fig.savefig(ruta, dpi=150)
     plt.close(fig)
+
+
+def guardar_perfil_acumulado(perfil, ruta):
+    """Guarda el perfil geometrico continuo dM_i/dV por especie en CSV."""
+    ruta = Path(ruta)
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    tabla = np.column_stack([
+        perfil["r"],
+        perfil["phi_s"],
+        perfil["phi_l"],
+        perfil["phi_tot"],
+        perfil["dV"],
+    ])
+    np.savetxt(
+        ruta, tabla, delimiter=",", fmt="%.10g",
+        header=("r_um,phi_s,phi_l,phi_tot,dV_um3; "
+                f"ventana={perfil['ancho_um']:.6g}_um; "
+                f"dr={perfil['dr']:.6g}_um; paso={perfil['paso']}_bins"),
+        comments="# ",
+    )
+
+
+def resumen_bulk_perfil(perfil, r_min, r_max_bulk):
+    """Fraccion volumetrica exacta en la cascara [r_min, r_max_bulk].
+
+    Calcula (M_i(r_max) - M_i(r_min)) / (V(r_max) - V(r_min)) directamente
+    sobre la acumulada geometrica (independiente del ancho de ventana).
+    `disp` es la desviacion estandar ponderada por volumen del perfil continuo
+    dentro del mismo rango y cuantifica la oscilacion radial en la escala de
+    la ventana, no un error estadistico de la media.
+    """
+    r_grid = perfil["r_grid"]
+    V_grid = perfil["V"]
+    if r_min < r_grid[0] or r_max_bulk > r_grid[-1] or r_min >= r_max_bulk:
+        raise ValueError("Rango bulk invalido respecto de la grilla radial.")
+
+    V_lo = float(np.interp(r_min, r_grid, V_grid))
+    V_hi = float(np.interp(r_max_bulk, r_grid, V_grid))
+    dV_bulk = V_hi - V_lo
+
+    en_bulk = (perfil["r"] >= r_min) & (perfil["r"] <= r_max_bulk)
+    res = {}
+    for clave in ("s", "l"):
+        M_lo = float(np.interp(r_min, r_grid, perfil[f"M_{clave}"]))
+        M_hi = float(np.interp(r_max_bulk, r_grid, perfil[f"M_{clave}"]))
+        media = (M_hi - M_lo) / dV_bulk
+        if np.any(en_bulk):
+            w = perfil["dV"][en_bulk]
+            w = w / w.sum()
+            phi_b = perfil[f"phi_{clave}"][en_bulk]
+            disp = float(np.sqrt(np.sum(w * (phi_b - media) ** 2)))
+        else:
+            disp = float("nan")
+        res[clave] = {"phi": float(media), "disp": disp, "dV": float(dV_bulk)}
+    return res
 # =============================================================================
 # Punto de entrada
 # =============================================================================
@@ -444,6 +670,7 @@ def main(n_particulas=None, output_dir=FIGS):
         f"c_sigma={C_SIGMA}  sigma_s={sigma_s:.4f}  sigma_l={sigma_l:.4f}  "
         f"s_s={sigma_s / (FACTOR_H * R_S):.3f}  s_l={sigma_l / (FACTOR_H * R_S):.3f}"
     )
+    print(f"T_seleccion={T_SELECCION:g}  seed={SEED}")
 
     L_box, n_vox, h = construir_grilla(R_AGG, R_S, r_max, FACTOR_H)
     V_vox = h ** 3
@@ -456,7 +683,7 @@ def main(n_particulas=None, output_dir=FIGS):
     )
 
     F, pos, rad, ghosts, centro = generar_campo_densidad(
-        N_s, N_l, R_S, R_L, R_AGG, C_SIGMA
+        N_s, N_l, R_S, R_L, R_AGG, C_SIGMA, T=T_SELECCION, seed=SEED
     )
     n_s_col = int(np.isclose(rad, R_S).sum())
     n_l_col = int(np.isclose(rad, R_L).sum())
@@ -501,8 +728,58 @@ def main(n_particulas=None, output_dir=FIGS):
         r, M, V, zona_bulk, pendiente, intercepto,
         output_dir / "plot_nuevo.png",
     )
-    r_centros, phi_s_r, phi_l_r, phi_total = perfil_radial_por_especie(pos, rad, centro, R_AGG, R_S, R_L)
-    graficar_perfil_especies(r_centros, phi_s_r, phi_l_r, phi_total, phi_s, output_dir / "densidad_por_especie.png")
+
+    # ------------------------------------------------------------------
+    # phi por especie: acumulada geometrica exacta y derivada continua
+    # ------------------------------------------------------------------
+    perfil_geo = perfil_phi_geometrico(
+        pos, rad, centro, R_AGG, R_S, R_L
+    )
+    p_tot, _ = perfil_geo["fits"]["tot"]
+    p_s, _ = perfil_geo["fits"]["s"]
+    p_l, _ = perfil_geo["fits"]["l"]
+    print(
+        f"Acumulada geometrica: dr={perfil_geo['dr']:.4f} um  "
+        f"paso={perfil_geo['paso']} bins  ventana={perfil_geo['ancho_um']:.3f} um  "
+        f"puntos={len(perfil_geo['r'])}"
+    )
+    print(
+        f"  fraccion del volumen solido dentro de r < R_agg: "
+        f"s={perfil_geo['frac_solido_dentro_s']:.6f}  "
+        f"l={perfil_geo['frac_solido_dentro_l']:.6f}"
+    )
+    print(
+        f"  phi medio geometrico en la bola: "
+        f"{perfil_geo['M_tot'][-1] / V_agg:.4f} "
+        f"(igual al global: el generador exige centro <= R_agg - r_i)"
+    )
+    print(
+        f"  ajuste lineal M_i(V) en r in [{R_BULK_MIN}, {R_AGG - R_L:.1f}] um: "
+        f"phi_0,s={p_s:.4f}  phi_0,l={p_l:.4f}  phi_0,tot={p_tot:.4f}"
+    )
+
+    for mult_rl in (2.0, 4.0):
+        r_corte = R_AGG - mult_rl * R_L
+        if r_corte <= R_BULK_MIN:
+            continue
+        bulk_geo = resumen_bulk_perfil(perfil_geo, R_BULK_MIN, r_corte)
+        print(
+            f"  bulk exacto r in [{R_BULK_MIN}, {r_corte:.2f}] (R-{int(mult_rl)}r_l): "
+            f"phi_s={bulk_geo['s']['phi']:.4f} +- {bulk_geo['s']['disp']:.4f}  "
+            f"phi_l={bulk_geo['l']['phi']:.4f} +- {bulk_geo['l']['disp']:.4f}  "
+            f"total={bulk_geo['s']['phi'] + bulk_geo['l']['phi']:.4f}"
+        )
+
+    etiqueta = f"R{int(R_AGG)}_csig{C_SIGMA:g}_T{T_SELECCION:g}_s{SEED}"
+    guardar_perfil_acumulado(
+        perfil_geo, Path("data/processed") / f"perfil_phi_geo_{etiqueta}.csv"
+    )
+    print(f"  guardado: data/processed/perfil_phi_geo_{etiqueta}.csv")
+
+    graficar_perfil_especies_acumulado(
+        perfil_geo, 0.5 * PHI_OBJETIVO, R_AGG, R_L,
+        output_dir / "densidad_por_especie_acum.png",
+    )
     stats_Z = analisis_coordinacion(pos, rad, R_S, R_L)
     Z = stats_Z["Z"]
     Z_mean = stats_Z["Z_mean"]
