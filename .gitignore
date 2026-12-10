@@ -29,3 +29,13 @@ papers/
 *.log
 *.tmp
 .DS_Store
+
+# Auxiliares de LaTeX
+*.aux
+*.out
+*.toc
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+*.bbl
+*.blg
