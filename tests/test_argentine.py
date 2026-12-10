@@ -9,7 +9,8 @@ from argentine import (
     LinkedCellGrid,
     calcular_propiedades_efectivas,
     distancia_equilibrio,
-    generar_agregado_monodisperso,
+    generar_agregado_monodisperso_jit,
+    _splat_particle_jit,
     muestrear_esfera_unitaria,
     proponer_candidata,
     splat_particle,
@@ -147,17 +148,29 @@ def test_trimetro_guiado_por_densidad():
     assert cand[0] < pos0[0]
 
 
-def test_agregado_50_sin_solapamientos():
-    grid, _ = generar_agregado_monodisperso(
-        N_particulas=50, radio=0.5, L_box=15.0, n_intentos=32,
-    )
-    assert grid.count == 50
+def test_splat_jit_coincide_con_python():
+    ng, L, sigma, radius = 30, 10.0, 0.5, 0.5
+    h = L / ng
+    F_py = np.zeros((ng, ng, ng), dtype=np.float64)
+    F_jit = np.zeros((ng, ng, ng), dtype=np.float64)
+    pos = np.array([5.0, 5.0, 5.0])
+    splat_particle(F_py, pos, radius, h, ng, sigma,
+                   periodic=(True, True, True), L=(L, L, L))
+    _splat_particle_jit(F_jit, pos, radius, h, ng, sigma,
+                        (True, True, True), np.array([L, L, L]))
+    assert np.allclose(F_py, F_jit)
 
-    pos = grid.pos[: grid.count]
+
+def test_agregado_jit_50_sin_solapamientos():
+    pos, _ = generar_agregado_monodisperso_jit(
+        50, radio=0.5, L_box=15.0, n_intentos=32,
+    )
+    assert len(pos) == 50
+
     d0, _ = distancia_equilibrio(0.5, 0.5, modelo="jkr")
     solapamientos = 0
-    for i in range(grid.count):
-        for j in range(i + 1, grid.count):
+    for i in range(len(pos)):
+        for j in range(i + 1, len(pos)):
             dist = np.linalg.norm(pos[i] - pos[j])
             if dist < d0 - 1e-3:
                 solapamientos += 1

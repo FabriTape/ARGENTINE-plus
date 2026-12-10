@@ -1012,4 +1012,128 @@ alargadas. El script \texttt{tools/analisis\_argentine.py} genera esta vista y l
 guarda en \texttt{figures/agregado\_argentine\_3d.png}.
 
 
+\section{Clase 5: Aceleración de bajo nivel con Numba JIT}
+
+El prototipo de la Clase 4 es correcto pero lento: el bucle caliente está escrito
+en Python puro y cada operación escalar paga la sobrecarga del intérprete. La
+migración a Numba compila las funciones intensivas a código máquina nativo
+mediante el decorador \texttt{@njit} (modo \emph{nopython}). El prototipo lento
+desaparece del módulo final, pero queda preservado en el historial de Git.
+
+\subsection{Qué se compila y qué queda en Python}
+
+La arquitectura separa dos capas:
+\begin{itemize}
+  \item \textbf{Capa contenedora (Python)}: configuración, arrays contiguos y
+  coordinación del flujo.
+  \item \textbf{Capa de ejecución intensiva (\texttt{@njit})}: funciones puras que
+  reciben arrays planos de NumPy y tipos primitivos (\texttt{float64},
+  \texttt{int32}), sin clases de Python ni listas en el bucle caliente.
+\end{itemize}
+Se compilan tres funciones:
+\begin{enumerate}
+  \item \texttt{\_splat\_particle\_jit}: versión JIT del splatting gaussiano
+  truncado a $3\sigma$.
+  \item \texttt{\_proponer\_candidata\_jit}: muestreo isótropo y selección de la
+  candidata de menor densidad.
+  \item \texttt{generar\_agregado\_monodisperso\_jit}: bucle principal de
+  crecimiento con arrays planos para la grilla (\texttt{grid\_head},
+  \texttt{grid\_next}, \texttt{grid\_pos}, \texttt{grid\_rad}).
+\end{enumerate}
+
+\paragraph{Costo de compilación y \emph{warmup}.}
+La primera llamada a una función \texttt{@njit} dispara la compilación (del orden
+de segundos para el motor completo). Por eso los benchmarks compilan aparte
+(\emph{warmup}) antes de medir. Un detalle importante de Numba: omitir un
+argumento con valor por defecto usa la ruta \texttt{Omitted} y compila una
+especialización distinta que pasarlo explícitamente; el \emph{warmup} debe
+replicar exactamente la llamada que se va a medir
+
+\paragraph{Acotación de la caja en el proposer JIT.}
+La versión JIT del proposer debe acotar explícitamente la posición candidata:
+envolver con módulo si el eje es periódico y descartar el intento si, en caja
+abierta, la candidata se sale de $[0, L_{\text{box}}]$. Si esto se omite, la
+candidata puede quedar fuera de la grilla, \texttt{\_check\_overlap\_jit} omite
+las celdas fuera de rango y se aceptan solapamientos silenciosos. El prototipo
+Python ya acotaba; la migración JIT debe preservar esa semántica.
+
+\subsection{Micro-benchmark de \texttt{coord\_to\_cell}}
+
+Se comparan cuatro metodologías para calcular el índice de celda de $N$
+posiciones, barriendo $N \in [10, 10^6]$ con varias repeticiones y reportando
+media y desviación estándar (barras de error):
+\begin{enumerate}
+  \item \textbf{JIT bucle escalar}: bucle compilado, accesos elemento a elemento.
+  \item \textbf{JIT combinado (\texttt{Array[3]})}: bucle compilado que opera
+  sobre sub-arrays de tamaño 3 con \texttt{np.minimum}.
+  \item \textbf{NumPy vectorial total}: operaciones en bloque sobre las $N$
+  partículas sin bucle explícito.
+  \item \textbf{JIT escalar en bucle Python}: se llama a la función JIT una vez
+  por partícula desde un \texttt{for} de Python.
+\end{enumerate}
+
+\paragraph{Resultado (ejemplo de corrida).}
+La tabla siguiente es una instantánea de \texttt{data/processed/analisis\_argentine.json}
+en una máquina concreta; los tiempos son de \emph{wall-clock} y dependen del
+hardware. Para $N = 10^6$:
+\begin{center}
+\begin{tabular}{lc}
+\toprule
+Metodología & Tiempo [s] \\
+\midrule
+JIT bucle escalar & $7.1\times 10^{-3} \pm 1.5\times 10^{-3}$ \\
+JIT combinado (\texttt{Array[3]}) & $1.24\times 10^{-1} \pm 2.9\times 10^{-3}$ \\
+NumPy vectorial total & $3.3\times 10^{-2} \pm 6.2\times 10^{-3}$ \\
+JIT escalar en bucle Python & $9.7\times 10^{-1} \pm 7.9\times 10^{-3}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+El bucle JIT escalar es el más rápido: aventaja al combinado en un factor
+$\approx 17$ y al bucle Python$\to$JIT en un factor $\approx 137$.
+
+\paragraph{Lectura.}
+\begin{itemize}
+  \item \textbf{El cuello de botella de Python}: crear listas por comprensión,
+  listas dinámicas, acceder a atributos de clase e indexar escalarmente en NumPy
+  desde Python puro agrega una sobrecarga de microsegundos por llamada. Al
+  insertar o chequear decenas de miles de candidatas, esa sobrecarga acumulada se
+  traduce en minutos u horas.
+  \item \textbf{NumPy no hace milagros con escalares}: NumPy es ultrarrápido en
+  bloque sobre arrays grandes, pero con vectores de 3 elementos Python tarda más
+  empaquetando y desempaquetando escalares que calculando. El JIT combinado paga
+  la creación de un array temporal de tamaño 3 por partícula.
+  \item El bucle JIT escalar evita ambas cosas: cero alocación por partícula y
+  cero sobrecarga de intérprete en el bucle caliente.
+\end{itemize}
+
+\subsection{Benchmark del motor JIT}
+
+La misma lógica de medición (warmup aparte, varias repeticiones, media y
+desviación estándar) se aplica al motor completo. Como instantánea de corrida:
+\begin{center}
+\begin{tabular}{rccc}
+\toprule
+$N$ solicitado & Partículas & Tiempo [s] & ms/grano \\
+\midrule
+50   & 50   & $1.6\times 10^{-3}$ & $0.031$ \\
+200  & 200  & $6.8\times 10^{-3}$ & $0.034$ \\
+500  & 500  & $1.8\times 10^{-2}$ & $0.036$ \\
+1000 & 1000 & $4.0\times 10^{-2}$ & $0.040$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+El costo por grano crece levemente con $N$. Esto es consistente con que la
+selección del padre usa una búsqueda lineal sobre los padres activos
+($O(N)$ por inserción), de modo que el costo total tiende a $O(N^2)$. La
+sustitución por un Lazy Min-Heap, que reduce la selección a $O(\log N)$, es el
+paso siguiente.
+
+\paragraph{Reproducibilidad.}
+El script \texttt{tools/analisis\_argentine.py} regenera las figuras
+(\texttt{figures/benchmark\_coord\_to\_cell.png},
+\texttt{figures/benchmark\_generador\_jit.png}) y el JSON de datos. Los números
+citados arriba corresponden a una corrida concreta y no deben interpretarse como
+propiedades universales del código.
+
+
 \end{document}
