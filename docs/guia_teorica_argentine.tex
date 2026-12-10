@@ -1,0 +1,293 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[spanish,es-nodecimaldot]{babel}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{geometry}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{xcolor}
+\geometry{margin=2.5cm}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+
+\lstdefinestyle{py}{
+  language=Python,
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{blue!60!black},
+  commentstyle=\color{green!40!black},
+  stringstyle=\color{orange!60!black},
+  showstringspaces=false,
+  breaklines=true,
+  frame=single,
+  framerule=0.2pt,
+  columns=fullflexible
+}
+
+\title{Gu\'ia te\'orica: generador de medios granulares cohesivos (ARGENTINE)}
+\author{Proyecto de medio granular polidisperso}
+\date{}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Precisi\'on cu\'adruple (128 bits) para el contacto JKR}
+
+Para calcular el solapamiento de equilibrio est\'atico $\delta_0$ y la distancia
+de contacto $d_0$ sin las limitaciones de la aritm\'etica de doble precisi\'on,
+se usa la biblioteca de precisi\'on arbitraria \texttt{mpmath} configurada a 36
+d\'igitos decimales significativos (128 bits de mantisa, \texttt{mp.dps = 36}).
+
+\subsection{Constantes f\'isicas (s\'ilice, SI)}
+\begin{align*}
+Y &= 70\times 10^{9}\,\mathrm{Pa}, &
+\nu &= 0.17, &
+\gamma &= 0.025\,\mathrm{J/m^2},\\
+R_1 &= R_2 = 0.5\times 10^{-6}\,\mathrm{m}\quad (0.5\,\mu\mathrm{m}).
+\end{align*}
+
+\subsection{Propiedades efectivas}
+\begin{equation}
+E^* = \frac{Y}{2\,(1-\nu^2)}, \qquad
+R^* = \frac{R_1 R_2}{R_1 + R_2}.
+\end{equation}
+
+\subsection{Solapamiento y distancia de equilibrio (JKR, $k=3$)}
+\begin{equation}
+\delta_0 = \left[k\, R^* \left(\frac{\pi \gamma}{E^*}\right)^2\right]^{1/3},
+\qquad
+d_0 = R_1 + R_2 - \delta_0.
+\end{equation}
+
+La evaluaci\'on con \texttt{mpmath} (128 bits) entrega, para $R_1=R_2=0.5\,\mu\mathrm{m}$:
+\begin{align*}
+E^* &\approx 3.60416\times 10^{10}\,\mathrm{Pa},\\
+R^* &= 2.5\times 10^{-7}\,\mathrm{m},\\
+\delta_0 &\approx 1.5274\times 10^{-10}\,\mathrm{m}
+           = 1.5274\times 10^{-4}\,\mu\mathrm{m},\\
+d_0 &\approx 0.999847\,\mu\mathrm{m}.
+\end{align*}
+
+\begin{lstlisting}[style=py,caption={Referencia JKR en 128 bits (mpmath).}]
+import mpmath as mp
+mp.mp.dps = 36  # 36 digitos decimales ~ 128 bits de mantisa
+
+Y = mp.mpf('70e9'); nu = mp.mpf('0.17'); gamma = mp.mpf('0.025')
+R1 = mp.mpf('0.5e-6'); R2 = mp.mpf('0.5e-6')
+E_star = Y / (mp.mpf('2.0') * (mp.mpf('1.0') - nu**2))
+R_star = (R1 * R2) / (R1 + R2)
+k = mp.mpf('3.0')  # JKR
+termino_adhesivo = (mp.pi * gamma / E_star) ** mp.mpf('2.0')
+delta_0 = (k * R_star * termino_adhesivo) ** (mp.mpf('1.0') / mp.mpf('3.0'))
+d_0 = R1 + R2 - delta_0
+\end{lstlisting}
+
+\section{Clase 1: F\'isica de contacto cohesivo y solapamiento de equilibrio (JKR vs.\ DMT)}
+
+\subsection{Fundamento f\'isico: el contacto cohesivo a escala microm\'etrica}
+
+A escala microm\'etrica (por ejemplo, granos de s\'ilice de
+$R_g \approx 0.5\,\mu\mathrm{m}$), las fuerzas volum\'etricas como la gravedad se
+vuelven despreciables frente a las fuerzas superficiales e interfaciales
+(adhesi\'on, fuerzas capilares y de Van der Waals). Cuando dos granos
+esf\'ericos entran en contacto, la minimizaci\'on de su energ\'ia libre
+superficial tiende a maximizar el \'area de contacto \'intimo, induciendo una
+deformaci\'on el\'astica local incluso en ausencia de cargas externas aplicadas.
+
+La distancia espacial real entre los centros de dos part\'iculas en contacto de
+equilibrio est\'atico se expresa formalmente como
+\begin{equation}
+  d_0 = R_1 + R_2 - \delta_0,
+\end{equation}
+donde $\delta_0$ es el \textbf{solapamiento de equilibrio} (\emph{equilibrium
+overlap}), el punto exacto de equilibrio est\'atico donde la fuerza neta
+atractiva por adhesi\'on y la fuerza el\'astica repulsiva de restituci\'on se
+anulan mutuamente:
+\begin{equation}
+  F_{\mathrm{neta}}(\delta_0) = F_{\mathrm{el\acute{a}stica}}(\delta_0)
+  + F_{\mathrm{adhesiva}}(\delta_0) = 0.
+\end{equation}
+
+Definir y ubicar con precisi\'on microsc\'opica este solapamiento evita
+singularidades y explosiones num\'ericas debidas a fuerzas el\'asticas
+repulsivas excesivas (Hertz) o colapsos estructurales por fuerzas cohesivas
+inestables al iniciar simulaciones din\'amicas (por ejemplo, en LAMMPS).
+
+\subsection{Formulaci\'on matem\'atica de los modelos constitutivos}
+
+\subsubsection{Propiedades mec\'anicas efectivas}
+Para dos esferas de radios $R_1, R_2$, m\'odulos de Young $Y_1, Y_2$ y
+coeficientes de Poisson $\nu_1, \nu_2$:
+\begin{align}
+  \frac{1}{R^*} &= \frac{1}{R_1} + \frac{1}{R_2}
+  \quad\Longrightarrow\quad R^* = \frac{R_1 R_2}{R_1 + R_2},\\
+  \frac{1}{E^*} &= \frac{1-\nu_1^2}{Y_1} + \frac{1-\nu_2^2}{Y_2}.
+\end{align}
+Para part\'iculas homog\'eneas del mismo material ($Y_1=Y_2=Y$, $\nu_1=\nu_2=\nu$):
+\begin{equation}
+  E^* = \frac{Y}{2(1-\nu^2)}.
+\end{equation}
+
+\subsubsection{Adhesi\'on superficial: JKR vs.\ DMT}
+La constante de proporcionalidad adhesiva $k$ distingue dos reg\'imenes
+l\'imite seg\'un la rigidez del material, el tama\~no de los granos y la
+energ\'ia superficial:
+\begin{itemize}
+  \item \textbf{JKR (Johnson--Kendall--Roberts)}, $k=3$: las fuerzas atractivas
+  act\'uan estrictamente dentro de la zona el\'astica de contacto; adecuado para
+  part\'iculas grandes, blandas o altamente adhesivas.
+  \item \textbf{DMT (Derjaguin--Muller--Toporov)}, $k=9$: considera fuerzas
+  atractivas de largo alcance actuando en la corona exterior perif\'erica al
+  contacto; adecuado para granos r\'igidos, peque\~nos o de baja energ\'ia libre
+  superficial.
+\end{itemize}
+
+Derivando la relaci\'on elasto-cohesiva para una fuerza normal nula ($F=0$), se
+obtiene el solapamiento de equilibrio mec\'anico:
+\begin{equation}
+  \delta_0 = \left[k\, R^* \left(\frac{\pi\gamma}{E^*}\right)^2\right]^{1/3}.
+  \label{eq:delta0}
+\end{equation}
+donde $\gamma$ es la energ\'ia libre superficial interfacial ($\mathrm{J/m^2}$).
+
+\subsection{Correcci\'on dimensional y de notaci\'on (ra\'iz c\'ubica, Ec.~5 de Mill\'an et al., 2025)}
+
+En la Ec.~5 de Mill\'an et al.\ (2025) el s\'imbolo tipogr\'afico de ra\'iz puede
+confundirse visualmente; f\'isica y dimensionalmente se trata de la
+\textbf{ra\'iz c\'ubica} de $k R^*$:
+\begin{equation}
+  \delta_0 = \sqrt[3]{k R^*}\left(\frac{\pi\gamma}{E^*}\right)^{2/3}
+           = \left[k R^*\left(\frac{\pi\gamma}{E^*}\right)^2\right]^{1/3}.
+\end{equation}
+
+An\'alisis dimensional:
+\begin{itemize}
+  \item $R^*$ est\'a en metros, $[R^*]=\mathrm{m}$.
+  \item $\gamma/E^*$ est\'a en
+  $[\mathrm{J/m^2}]/[\mathrm{N/m^2}] = [\mathrm{N\,m/m^2}]/[\mathrm{N/m^2}] = [\mathrm{m}]$.
+  \item Dentro de la ra\'iz c\'ubica queda $[\mathrm{m}]\times[\mathrm{m}]^2 = [\mathrm{m}^3]$.
+  \item Al aplicar la ra\'iz c\'ubica, el resultado es $[\mathrm{m}]$, como
+  corresponde a un solapamiento.
+\end{itemize}
+
+\subsection{Equivalencia con la formulaci\'on $a_0$ de LAMMPS (JKR)}
+
+En la formulaci\'on cl\'asica de JKR implementada en LAMMPS
+(\texttt{pair\_style granular ... jkr}), el radio de contacto en carga nula es
+\begin{equation}
+  a_0 = \left(\frac{9\pi\gamma\, {R^*}^2}{E^*}\right)^{1/3},
+\end{equation}
+y el solapamiento se relaciona con $a_0$ por
+\begin{equation}
+  \delta_0 = \frac{a_0^2}{3R^*}.
+\end{equation}
+Sustituyendo $a_0$ en $\delta_0$ se recupera exactamente la forma con $k=3$:
+\begin{align}
+  \delta_0
+  &= \frac{1}{3R^*}\left(\frac{9\pi\gamma\,{R^*}^2}{E^*}\right)^{2/3}
+   = \frac{9^{2/3}}{3}\,\frac{{R^*}^{4/3}}{R^*}
+     \left(\frac{\pi\gamma}{E^*}\right)^{2/3} \nonumber\\
+  &= 3^{1/3}\,{R^*}^{1/3}\left(\frac{\pi\gamma}{E^*}\right)^{2/3}
+   = \left[3\,R^*\left(\frac{\pi\gamma}{E^*}\right)^2\right]^{1/3}.
+\end{align}
+Por lo tanto ambas formulaciones son id\'enticas para JKR.
+
+\subsection{Par\'ametros del material (s\'ilice) y unidades}
+
+Par\'ametros de s\'ilice (Tabla~2 de Mill\'an et al., 2025):
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Magnitud & S\'imbolo & Valor \\
+\midrule
+M\'odulo de Young & $Y$ & $70\,\mathrm{GPa}=70\times 10^{9}\,\mathrm{Pa}$ \\
+Coeficiente de Poisson & $\nu$ & $0.17$ \\
+Energ\'ia superficial & $\gamma$ & $0.025\,\mathrm{J/m^2}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Cuidado cr\'itico con las unidades.}
+Las distancias geom\'etricas ($x,y,z$, radios $R_g$, tama\~nos de caja) se manejan
+habitualmente en micr\'ometros ($\mu\mathrm{m}$), mientras que las ecuaciones
+constitutivas usan el SI ($E^*$ en $\mathrm{Pa}=\mathrm{N/m^2}$, $\gamma$ en
+$\mathrm{J/m^2}=\mathrm{N/m}$). Regla: convertir radios de entrada a
+\textbf{metros}, evaluar $\delta_0$ en el SI y convertir el resultado a
+$\mu\mathrm{m}$ multiplicando por $10^6$.
+
+\subsection{C\'alculo manual de verificaci\'on (dos granos id\'enticos, $R=0.5\,\mu\mathrm{m}$, JKR)}
+
+Para $R_1=R_2=0.5\,\mu\mathrm{m}=0.5\times 10^{-6}\,\mathrm{m}$ y $k=3$:
+
+\paragraph{1. Radio efectivo.}
+\begin{equation}
+R^* = \frac{0.5\times 0.5}{0.5+0.5}\times 10^{-6}\,\mathrm{m}
+    = 0.25\times 10^{-6}\,\mathrm{m}.
+\end{equation}
+
+\paragraph{2. M\'odulo efectivo.}
+\begin{equation}
+E^* = \frac{70\times 10^9}{2(1-0.17^2)}
+    = \frac{70\times 10^9}{2(1-0.0289)}
+    = \frac{70\times 10^9}{1.9422}
+    \approx 3.60416\times 10^{10}\,\mathrm{Pa}.
+\end{equation}
+
+\paragraph{3. T\'ermino adhesivo.}
+\begin{align}
+\frac{\pi\gamma}{E^*} &= \frac{\pi\times 0.025}{3.60416\times 10^{10}}
+  \approx 2.17914\times 10^{-12}\,\mathrm{m},\\
+\left(\frac{\pi\gamma}{E^*}\right)^{2/3}
+  &\approx (2.17914\times 10^{-12})^{2/3}
+  \approx 1.68114\times 10^{-8}\,\mathrm{m}^{2/3}.
+\end{align}
+
+\paragraph{4. T\'ermino geom\'etrico.}
+\begin{equation}
+\sqrt[3]{3R^*} = (3\times 0.25\times 10^{-6})^{1/3}
+  = (7.5\times 10^{-7})^{1/3}
+  \approx 9.08560\times 10^{-3}\,\mathrm{m}^{1/3}.
+\end{equation}
+
+\paragraph{5. Solapamiento.}
+\begin{equation}
+\delta_0 = (9.08560\times 10^{-3})\times (1.68114\times 10^{-8})
+  \approx 1.5274\times 10^{-10}\,\mathrm{m}
+  = 1.5274\times 10^{-4}\,\mu\mathrm{m}.
+\end{equation}
+
+\paragraph{6. Distancia de equilibrio.}
+\begin{equation}
+d_0 = 0.5 + 0.5 - 0.00015274 = 0.999847\,\mu\mathrm{m}.
+\end{equation}
+
+El solapamiento $\delta_0 \approx 0.15\,\mathrm{nm}$ es una fracci\'on sutil pero
+decisiva frente al micr\'ometro de separaci\'on.
+
+\subsection{Implementaci\'on de referencia (Python)}
+
+\begin{lstlisting}[style=py,caption={Contacto JKR/DMT (float64).}]
+import math
+from math import cbrt, pi
+
+Y = 70e9      # Pa
+NU = 0.17
+GAMMA = 0.025 # J/m^2
+
+def calcular_propiedades_efectivas(Y, nu, R1_um, R2_um):
+    E_star = Y / (2 * (1 - nu**2))             # Pa
+    R_star_um = (R1_um * R2_um) / (R1_um + R2_um)
+    return E_star, R_star_um * 1e-6             # R* en m
+
+def distancia_equilibrio(R1_um, R2_um, Y=70e9, nu=0.17, gamma=0.025, modelo="jkr"):
+    k = 3 if modelo.lower() == "jkr" else 9
+    E_star, R_star = calcular_propiedades_efectivas(Y, nu, R1_um, R2_um)
+    delta_0 = cbrt(k * R_star * (pi * gamma / E_star) ** 2)  # m
+    delta_0_um = delta_0 * 1e6
+    d_0 = R1_um + R2_um - delta_0_um
+    return d_0, delta_0_um
+\end{lstlisting}
+
+\end{document}
