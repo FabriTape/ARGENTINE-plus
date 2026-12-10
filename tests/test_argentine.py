@@ -9,6 +9,7 @@ from argentine import (
     LinkedCellGrid,
     calcular_propiedades_efectivas,
     distancia_equilibrio,
+    generar_agregado_monodisperso,
     muestrear_esfera_unitaria,
     proponer_candidata,
     splat_particle,
@@ -144,3 +145,20 @@ def test_trimetro_guiado_por_densidad():
     assert np.linalg.norm(cand - pos1) >= d0 - 1e-4
     # Crecimiento hacia la zona vacia (-X), no hacia la vecina p1 (+X).
     assert cand[0] < pos0[0]
+
+
+def test_agregado_50_sin_solapamientos():
+    grid, _ = generar_agregado_monodisperso(
+        N_particulas=50, radio=0.5, L_box=15.0, n_intentos=32,
+    )
+    assert grid.count == 50
+
+    pos = grid.pos[: grid.count]
+    d0, _ = distancia_equilibrio(0.5, 0.5, modelo="jkr")
+    solapamientos = 0
+    for i in range(grid.count):
+        for j in range(i + 1, grid.count):
+            dist = np.linalg.norm(pos[i] - pos[j])
+            if dist < d0 - 1e-3:
+                solapamientos += 1
+    assert solapamientos == 0

@@ -302,3 +302,72 @@ def proponer_candidata(padre_pos, d0, F, h, ng, grid, rad_cand, padre_idx=-1,
             mejor_pos = pos_propuesta
 
     return mejor_pos
+
+
+# =============================================================================
+# Prototipo de crecimiento secuencial (Python puro)
+# =============================================================================
+
+def generar_agregado_monodisperso(N_particulas, radio=0.5, L_box=15.0,
+                                  n_voxels=60, sigma=0.5, n_intentos=32,
+                                  periodic=(False, False, False)):
+    """Genera un agregado monodisperso con una lista de padres activos.
+
+    Estrategia directa: en cada paso se elige el padre activo con menor
+    densidad en F, se propone una candidata y, si se coloca, se agrega a la
+    lista de padres. Si un padre queda saturado, se lo retira.
+    """
+    d0, _ = distancia_equilibrio(radio, radio, modelo="jkr")
+    h = L_box / n_voxels
+    grid = LinkedCellGrid(
+        box_size=(L_box, L_box, L_box),
+        cell_size=2.0 * radio * 1.5,
+        max_particles=N_particulas + 10,
+    )
+    F = np.zeros((n_voxels, n_voxels, n_voxels), dtype=np.float64)
+
+    centro = np.array([L_box / 2.0, L_box / 2.0, L_box / 2.0])
+    p0 = grid.insert_particle(centro, radius=radio)
+    splat_particle(F, centro, radio, h, n_voxels, sigma, periodic,
+                   L=(L_box, L_box, L_box))
+
+    padres_activos = [p0]
+
+    for step in range(1, N_particulas):
+        colocada = False
+
+        while not colocada and len(padres_activos) > 0:
+            densidades = []
+            for p_idx in padres_activos:
+                pos_p = grid.pos[p_idx]
+                ix = int(pos_p[0] / h) % n_voxels
+                iy = int(pos_p[1] / h) % n_voxels
+                iz = int(pos_p[2] / h) % n_voxels
+                densidades.append(F[ix, iy, iz])
+
+            idx_mejor = int(np.argmin(densidades))
+            padre_elegido = padres_activos[idx_mejor]
+            pos_padre = grid.pos[padre_elegido]
+
+            nueva_pos = proponer_candidata(
+                pos_padre, d0, F, h, n_voxels, grid, radio, padre_elegido,
+                n_intentos, periodic, L=(L_box, L_box, L_box),
+            )
+
+            if nueva_pos is not None:
+                p_nuevo = grid.insert_particle(nueva_pos, radius=radio)
+                splat_particle(F, nueva_pos, radio, h, n_voxels, sigma,
+                               periodic, L=(L_box, L_box, L_box))
+                padres_activos.append(p_nuevo)
+                colocada = True
+            else:
+                padres_activos.pop(idx_mejor)
+
+        if not colocada:
+            print(
+                f"Advertencia: crecimiento interrumpido en el paso {step} "
+                "por falta de espacio."
+            )
+            break
+
+    return grid, F

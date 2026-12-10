@@ -875,4 +875,141 @@ $-x$). La prueba comprueba que la distancia al padre es $d_0$, que no solapa con
 $p_1$ y que la posición elegida se expande hacia la zona de menor densidad.
 
 
+\section{Clase 4: Prototipo secuencial de crecimiento monodisperso}
+
+Uniendo los componentes de las clases anteriores (contacto JKR/DMT, grilla de
+celdas enlazadas, splatting gaussiano y muestreo isótropo) se construye el primer
+motor secuencial de generación de clústeres granulares.
+
+\subsection{Anatomía del algoritmo de crecimiento}
+
+Para generar un agregado de $N$ partículas:
+\begin{enumerate}
+  \item \textbf{Semilla inicial}:
+  \begin{itemize}
+    \item Se inserta la partícula $0$ en el centro de la caja (o del clúster).
+    \item Se hace su splatting en el campo de densidad \texttt{F}.
+    \item Se registra su densidad inicial en la estructura de selección (por
+    ejemplo, una lista de candidatos o un heap).
+  \end{itemize}
+  \item \textbf{Bucle de inserción} (para $i = 1$ hasta $N-1$):
+  \begin{itemize}
+    \item \textbf{Paso A: elegir al padre}: se selecciona la partícula existente
+    con menor densidad local.
+    \item \textbf{Paso B: proponer candidata}: se dispara
+    \texttt{proponer\_candidata} alrededor de ese padre.
+    \item \textbf{Paso C: ¿qué pasa si el padre está bloqueado?}: si el padre ya
+    tiene muchos contactos alrededor (o está en una esquina) y las $K$
+    direcciones de prueba fallan por colisión (\texttt{mejor\_pos is None}), no
+    se puede quedar trabado. Se marca a ese padre temporalmente como
+    ``saturado'' o se penaliza su densidad para intentar con el \textbf{segundo
+    padre más vacío}.
+    \item \textbf{Paso D: inserción y actualización}: una vez encontrada una
+    posición válida:
+    \begin{enumerate}
+      \item se inserta la partícula en la grilla (\texttt{grid.insert\_particle});
+      \item se aplica \texttt{splat\_particle} para sumar su masa al campo
+      continuo \texttt{F};
+      \item se actualiza la densidad del nuevo grano y la de su padre.
+    \end{enumerate}
+  \end{itemize}
+\end{enumerate}
+
+\subsection{Estrategia de selección del padre: búsqueda simple vs.\ Lazy Heap}
+
+Para no complicar el primer prototipo funcional completo se usa una
+\textbf{estrategia directa} (búsqueda sobre candidatos activos): se mantiene un
+conjunto o lista de partículas que aún tienen espacio para crecer
+(\emph{granos activos}). En cada paso se evalúan sus densidades en \texttt{F} y
+se toma la de menor valor. Si una partícula falla los intentos de colocación, se
+la remueve de la lista de candidatos activos. La búsqueda lineal
+\texttt{np.argmin(densidades)} escala como $O(N)$ por partícula.
+
+Más adelante, al escalar a $N = 50\,000$ partículas, esta lista se convierte en
+el \textbf{Lazy Min-Heap} compilado con Numba para que la selección del padre sea
+$O(\log N)$.
+
+\subsection{Implementación}
+
+\begin{lstlisting}[style=py,caption={Prototipo de crecimiento monodisperso en Python puro.}]
+def generar_agregado_monodisperso(N_particulas, radio=0.5, L_box=15.0,
+                                  n_voxels=60, sigma=0.5, n_intentos=32,
+                                  periodic=(False, False, False)):
+    d0, _ = distancia_equilibrio(radio, radio, modelo="jkr")
+    h = L_box / n_voxels
+    grid = LinkedCellGrid(
+        box_size=(L_box, L_box, L_box),
+        cell_size=2.0 * radio * 1.5,
+        max_particles=N_particulas + 10,
+    )
+    F = np.zeros((n_voxels, n_voxels, n_voxels), dtype=np.float64)
+
+    centro = np.array([L_box / 2.0, L_box / 2.0, L_box / 2.0])
+    p0 = grid.insert_particle(centro, radius=radio)
+    splat_particle(F, centro, radio, h, n_voxels, sigma, periodic,
+                   L=(L_box, L_box, L_box))
+
+    padres_activos = [p0]
+
+    for step in range(1, N_particulas):
+        colocada = False
+        while not colocada and len(padres_activos) > 0:
+            densidades = []
+            for p_idx in padres_activos:
+                pos_p = grid.pos[p_idx]
+                ix = int(pos_p[0] / h) % n_voxels
+                iy = int(pos_p[1] / h) % n_voxels
+                iz = int(pos_p[2] / h) % n_voxels
+                densidades.append(F[ix, iy, iz])
+
+            idx_mejor = int(np.argmin(densidades))
+            padre_elegido = padres_activos[idx_mejor]
+            pos_padre = grid.pos[padre_elegido]
+
+            nueva_pos = proponer_candidata(
+                pos_padre, d0, F, h, n_voxels, grid, radio, padre_elegido,
+                n_intentos, periodic, L=(L_box, L_box, L_box))
+
+            if nueva_pos is not None:
+                p_nuevo = grid.insert_particle(nueva_pos, radius=radio)
+                splat_particle(F, nueva_pos, radio, h, n_voxels, sigma,
+                               periodic, L=(L_box, L_box, L_box))
+                padres_activos.append(p_nuevo)
+                colocada = True
+            else:
+                padres_activos.pop(idx_mejor)
+
+        if not colocada:
+            print(f"Crecimiento interrumpido en el paso {step}.")
+            break
+
+    return grid, F
+\end{lstlisting}
+
+\subsection{Validación global del agregado}
+
+Se genera un agregado de $N = 50$ partículas de radio
+$R = 0.5\,\mu\mathrm{m}$ en una caja de $15\,\mu\mathrm{m}$ y se comprueba:
+\begin{enumerate}
+  \item que se colocaron las 50 partículas (\texttt{grid.count == 50});
+  \item que ningún par de partículas presenta solapamiento indebido, es decir,
+  para todo par $(i,j)$
+  \begin{equation}
+  \|\mathbf{r}_i - \mathbf{r}_j\| \ge d_0 - \epsilon,
+  \end{equation}
+  con $\epsilon = 10^{-3}\,\mu\mathrm{m}$ como margen de tolerancia numérica.
+\end{enumerate}
+La integridad física global se verifica recorriendo todos los pares
+($\tfrac{1}{2}N(N-1)$ comparaciones para $N=50$, aceptable en un prototipo).
+
+\subsection{Visualización 3D}
+
+Los centros de las partículas se grafican coloreados según el orden de llegada:
+la semilla inicial queda en un extremo del mapa de color y las partículas más
+jóvenes en el otro. La figura permite observar que el agregado coloniza los
+huecos exteriores de forma compacta y redondeada, en lugar de formar cadenas
+alargadas. El script \texttt{tools/analisis\_argentine.py} genera esta vista y la
+guarda en \texttt{figures/agregado\_argentine\_3d.png}.
+
+
 \end{document}
