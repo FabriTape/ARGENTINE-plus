@@ -1,0 +1,120 @@
+\chapter{Confinamiento esférico, \emph{ghost grains} y diagnósticos radiales}
+\label{ch:fronteras}
+
+A diferencia de una caja periódica infinita, un agregado esférico aislado de radio $\Ragg$ posee una frontera geométrica física: todos los granos reales deben quedar completamente contenidos dentro de la esfera, lo que impone la restricción de centros $\|\vect{r}_i - \vect{c}\| \le \Ragg - r_i$. Esta asimetría geométrica introduce dos desafíos fundamentales: (i) la caída artificial del campo suavizado $F$ cerca de la superficie, que deforma el crecimiento si no se neutraliza con \emph{ghost grains}; y (ii) la necesidad de medir el perfil radial $\phi(r)$ sin sesgos de discretización ni de borde.
+
+\section{Efecto borde y neutralización mediante \emph{ghost grains}}
+\label{sec:ghost_grains}
+
+Para cualquier grano real situado a distancia $r$ del centro con $r > \Ragg - 3\sigma_i$, una fracción apreciable del soporte esférico de su kernel gaussiano sobresale al exterior vacío ($r > \Ragg$), donde no existen otros granos reales. En consecuencia, el campo $F$ cae abruptamente hacia la frontera (hasta menos de la mitad de su valor de \emph{bulk}). Como el \emph{Lazy Min-Heap} selecciona siempre al padre de menor densidad en $F$, esa depresión periférica actúa como un atractor espurio que concentra el crecimiento sobre la superficie exterior y vacía el interior del agregado.
+
+Para restaurar localmente un entorno homogéneo en la frontera, Millán et al.\ (2025) introducen partículas virtuales denominadas \textbf{\emph{ghost grains}}. En \textbf{ARGENTINE+} su comportamiento queda formalizado por cuatro reglas estrictas:
+
+\begin{regla}[Las cuatro reglas estrictas de los \emph{ghost grains}]
+\label{regla:ghosts}
+Sea $\Rshell = \Ragg + r_g$ el radio de la cáscara fantasma (con radio representativo $r_g = r_\ell$ en bidisperso o $r_g = \rmax$ en polidisperso) y $\eta \in (0, 1]$ el parámetro de cobertura superficial (\texttt{cobertura\_ghosts}):
+\begin{enumerate}
+  \item \textbf{Presupuesto máximo por cobertura de área}: el número total de \emph{ghost grains} está acotado por la razón entre el área de la esfera del agregado $4\pi\Ragg^{2}$ y la sección transversal proyectada $\pi r_g^{2}$ de un grano fantasma, modulada por $\eta$:
+  \begin{equation}
+    N_{\mathrm{ghost,\max}} = \left\lfloor \eta\,\frac{4\pi\Ragg^{2}}{\pi r_g^{2}} \right\rfloor
+    = \left\lfloor 4\eta\left(\frac{\Ragg}{r_g}\right)^{2} \right\rfloor.
+    \label{eq:N_ghost_cobertura}
+  \end{equation}
+  \item \textbf{Ubicación estrictamente exterior}: los \emph{ghosts} viven sobre la cáscara $\Rshell = \Ragg + r_g$, tangente externamente a la frontera del agregado, de modo que ningún \emph{ghost} invade el volumen físico $r < \Ragg$.
+  \item \textbf{Exclusión física en colisiones y contabilidad de $\phisim$}: los \emph{ghost grains} \emph{no} se insertan en la grilla \texttt{LinkedCellGrid}, \emph{no} compiten como padres en el \emph{heap} y \emph{no} se computan en la fracción de empaquetamiento global ni en la red de contactos.
+  \item \textbf{Participación exclusiva en $F$ y resta exacta al cierre}: durante el crecimiento, cada \emph{ghost} inyecta su kernel con $\sigma_g = \csig r_g$ y $\text{peso} = +1$ en $F$ para compensar el vacío exterior; al concluir el ensamblaje, se aplica un barrido idéntico con $\text{peso} = -1$ que sustrae exactamente su contribución sin duplicar la grilla en RAM.
+\end{enumerate}
+\end{regla}
+
+\paragraph{Red esférica de Fibonacci frente a generación dinámica en la frontera.}
+Para distribuir uniformemente $N_{\mathrm{ghost}}$ puntos sobre la esfera de radio $\Rshell$ sin agrupamiento polar se dispone de la \textbf{red esférica de Fibonacci} (\texttt{generar\_ghost\_grains\_esfera} en \texttt{generador.py}), basada en el ángulo áureo $\theta_g = \pi(3 - \sqrt{5}) \approx 2.399963\,\mathrm{rad}$:
+\begin{equation}
+  y_i = 1 - \frac{2i + 1}{N_{\mathrm{ghost}}}, \qquad
+  r_{\perp,i} = \sqrt{1 - y_i^{2}}, \qquad
+  \theta_i = \theta_g\, i, \qquad
+  i = 0, \dots, N_{\mathrm{ghost}} - 1,
+  \label{eq:fibonacci_esfera}
+\end{equation}
+con $\vect{x}_i^{(g)} = \vect{c} + \Rshell(r_{\perp,i}\cos\theta_i,\; y_i,\; r_{\perp,i}\sin\theta_i)$. La razón áurea $\varphi_{\mathrm{oro}} = (1+\sqrt{5})/2$ minimiza las resonancias acimutales entre paralelos consecutivos de igual área $\Delta y = 2/N_{\mathrm{ghost}}$, logrando una discrepancia superficial casi óptima.
+
+En el motor de producción (\nolinkurl{generar_agregado_esferico_produccion} y \nolinkurl{clase_02_ensamblaje_continuo.py}), en lugar de pre-sembrar la cáscara completa desde $t = 0$ (lo que introduciría una barrera de densidad antes de que el frente de crecimiento alcance la frontera), los \emph{ghosts} se activan \textbf{dinámicamente}: cada vez que un grano real alcanza la banda límite $\|\vect{r}_{\mathrm{nueva}} - \vect{c}\| \ge \Ragg - r_{\mathrm{cand}} - h$, se proyecta radialmente un candidato fantasma en $\vect{x}_g = \vect{c} + \Rshell\hat{u}_r$ y se acepta si $n_{\mathrm{ghost}} < N_{\mathrm{ghost,\max}}$ y su separación respecto de todos los \emph{ghosts} ya colocados supera $2 r_g$ (exclusión dura en la cáscara). En la corrida bidispersa a $\Ragg = 40\,\mu\mathrm{m}$, $\csig = 1.25$ (\texttt{notes/verificacion\_bisdisperso.md}), este mecanismo genera $n_{\mathrm{ghost}} = 1168$ (frente a $N_{\mathrm{ghost,\max}} = 2500$ para $\eta = 1$) y conserva el volumen integrado de $F$ tras la resta final con razón $0.9999958$.
+
+\section{Desplazamiento isotrópico de la semilla inicial en $r < r_0$}
+\label{sec:semilla_isotropa}
+
+Si en un ensamble de múltiples realizaciones la primera partícula (semilla de radio $r_0$) se colocara sistemáticamente en el centro exacto $\vect{c}$ de la esfera, el perfil radial promediado $\langle \phi(r) \rangle$ presentaría un artefacto determinista inamovible: $\phi(r) \equiv 1$ para todo $r < r_0$, seguido de un mínimo de exclusión en $r \in (r_0, 2r_0)$ y oscilaciones de función de distribución radial $g(r)$ fijadas en el origen.
+
+Para eliminar este artefacto manteniendo la semilla en la vecindad central, su centro $\vect{x}_0$ se sortea de manera \textbf{uniforme en volumen} dentro de la bola $B(\vect{c}, r_0)$ (\texttt{pos\_aleatoria} en \texttt{clase\_02\_ensamblaje\_continuo.py}). Dado el elemento de volumen esférico $\dd V = r^{2}\dd r\dd\Omega$, la distribución radial acumulada sobre $[0, r_0]$ es
+\begin{equation}
+  F_R(r) = \frac{\int_{0}^{r} 4\pi (r')^{2}\dd r'}{\frac{4}{3}\pi r_0^{3}}
+         = \left(\frac{r}{r_0}\right)^{3}, \qquad r \in [0, r_0].
+  \label{eq:cdf_bola}
+\end{equation}
+Invirtiendo $u_3 = F_R(r)$ para $u_3 \sim \mathcal{U}(0,1)$ se obtiene el exponente exacto $1/3$:
+\begin{equation}
+  r = r_0\,u_3^{1/3}, \qquad \vect{x}_0 = \vect{c} + r\,\hat{u}(u_1, u_2),
+  \label{eq:desplazamiento_semilla}
+\end{equation}
+donde $\hat{u}(u_1, u_2)$ es la dirección isotrópica sobre $S^{2}$ de la Ec.~\eqref{eq:reconstruccion_u}. Si se empleara erróneamente $r = r_0 u_3$, la densidad volumétrica de centros divergiría como $r^{-2}$ en el origen.
+
+\section{Diagnósticos radiales $\phi(r)$: cáscaras, lente esférica y método acumulativo}
+\label{sec:diagnosticos_radiales}
+
+Evaluar con rigor si un agregado es homogéneo desde el centro hasta la superficie exige comparar tres definiciones posibles del perfil radial $\phi(r)$:
+\begin{enumerate}
+  \item \textbf{Cáscaras discretas por centro o por campo $F$}: asignar el volumen entero $v_j$ de un grano al anillo donde cae su centro genera saltos bruscos cuando $r_j \sim \Delta r$ (especialmente en los granos grandes $r_\ell = 1.6\,\mu\mathrm{m}$); por otro lado, integrar el campo suavizado $F$ en anillos discretos subestima la frontera debido a la fuga de las colas gaussianas hacia $r > \Ragg$ (efecto visible en la Figura~\ref{fig:plot_nuevo}).
+  \item \textbf{Intersección geométrica exacta esfera--bola}: para cada radio de prueba $r \in [0, \Ragg]$, el volumen sólido exacto contenido dentro de la bola $B(\vect{c}, r)$ es la integral de la función indicadora sólida $\chi(\vect{x})$,
+  \begin{equation}
+    M(r) = \int_{\|\vect{x}-\vect{c}\| \le r} \chi(\vect{x})\dd V = \sum_{j=1}^{N} V_{\mathrm{int}}(r;\, a_j, d_j),
+    \label{eq:M_exacto}
+  \end{equation}
+  donde $d_j = \|\vect{r}_j - \vect{c}\|$ y $a_j$ es el radio del grano $j$ (despreciando el volumen de solapamiento JKR de orden $(\delta_0/a_j)^{2} \sim 10^{-7}$). La contribución individual $V_{\mathrm{int}}$ tiene tres ramas exactas: $0$ si $r \le d_j - a_j$; el volumen completo $\frac{4}{3}\pi a_j^{3}$ si $r \ge d_j + a_j$; la bola completa $\frac{4}{3}\pi r^{3}$ si $d_j < a_j$ y $r \le a_j - d_j$; y, en la banda de intersección parcial $|d_j - a_j| < r < d_j + a_j$, el volumen exacto de la \textbf{lente esférica}:
+  \begin{equation}
+    V_{\mathrm{lente}}(r;\, a_j, d_j) = \frac{\pi\,(r + a_j - d_j)^{2}\left[d_j^{2} + 2 d_j(a_j + r) - 3(a_j - r)^{2}\right]}{12\,d_j}.
+    \label{eq:lente_esferica}
+  \end{equation}
+  En \texttt{\_acumulada\_geometrica\_jit} (\texttt{grafico\_phi.py}) esta expresión se evalúa sobre $2001$ radios con un arreglo de diferencias para la cola constante $r \ge d_j + a_j$, alcanzando un error máximo de $1.36\times 10^{-12}$ frente a la evaluación directa.
+  \item \textbf{Enfoque acumulativo $M(r)$ frente a $V(r) = \frac{4}{3}\pi r^{3}$}: parametrizando la masa acumulada como función del volumen geométrico acumulado $V(r) = \frac{4}{3}\pi r^{3}$, el Teorema Fundamental del Cálculo identifica la fracción volumétrica local directamente con la derivada
+  \begin{equation}
+    M(r) = \int_{0}^{V(r)} \phi(r') \dd V'
+    \quad\Longleftrightarrow\quad
+    \phi(r) = \frac{\dd M}{\dd V} = \frac{1}{4\pi r^{2}}\,\frac{\dd M}{\dd r}.
+    \label{eq:tfc_phi}
+  \end{equation}
+\end{enumerate}
+
+\paragraph{Caída inevitable de frontera, amplificación de ruido y extracción de $\phi_0$ en el \emph{bulk}.}
+De~\eqref{eq:tfc_phi} se desprenden tres consecuencias analíticas clave:
+\begin{itemize}
+  \item \textbf{Zona de exclusión superficial ($r > \Ragg - r_g$)}: como el confinamiento prohíbe centros de granos de radio $r_g$ más allá de $\Ragg - r_g$, cualquier esfera de prueba de radio $r \in (\Ragg - r_g, \Ragg]$ solo puede ser intersectada por casquetes parciales de granos cuyo centro está en $d_j \le \Ragg - r_g$. En consecuencia, incluso en una distribución estrictamente uniforme de centros hasta $\Ragg - r_g$, $\phi(r)$ debe decaer monótonamente hacia $0$ en la capa límite $[\Ragg - r_g, \Ragg]$ (de espesor $r_\ell$ para grandes y $\rmax$ en polidisperso). Para compensar la falta de volumen en esa piel y conservar la fracción global $\phiobj$, el \emph{bulk} de un agregado finito es necesariamente ligeramente más denso que $\phiobj$ ($\phi_0 \approx 0.360$ para $\phiobj = 0.350$ a $\Ragg = 40\,\mu\mathrm{m}$).
+  \item \textbf{Amplificación de ruido en diferencias finitas}: al aproximar~\eqref{eq:tfc_phi} mediante una ventana deslizante $\hat{\phi}(r) = \frac{M(r+\Delta r/2) - M(r-\Delta r/2)}{\Delta V}$, cualquier fluctuación $\delta M$ se amplifica por $(\Delta V)^{-1} \propto (4\pi r^{2}\Delta r)^{-1}$. Elegir una ventana demasiado estrecha ($\Delta r \ll r_{\max}$) produce ruido granular severo; fijar un ancho físico $\Delta r = 2\rmax$ ($3.20\,\mu\mathrm{m}$, un diámetro máximo) suaviza el ruido de grano único sin borrar gradientes macroscópicos.
+  \item \textbf{Extracción robusta de $\phi_0$ por regresión lineal}: en una región homogénea donde $\phi(r) \equiv \phi_0$, la integral~\eqref{eq:tfc_phi} es estrictamente lineal en $V$: $M(V) = \phi_0 V + b$. Ajustar por mínimos cuadrados $M(V)$ en el dominio \emph{bulk} $r \in [r_{\mathrm{bulk,\min}}, \Ragg - \rmax]$ elimina por completo la sensibilidad al paso de diferenciación $\Delta r$ (además, el promedio exacto en cualquier cáscara $[r_1, r_2]$ se obtiene sin derivación como $\bar{\phi} = [M(r_2) - M(r_1)]/[V(r_2) - V(r_1)]$).
+\end{itemize}
+
+\paragraph{Datos numéricos del repositorio (\texttt{grafico\_phi.py}, \texttt{clase\_02\_ensamblaje\_continuo.py}, \texttt{tools/control\_radial\_centros.py}).}
+\begin{itemize}
+  \item \textbf{Bidisperso de producción} ($\Ragg = 40\,\mu\mathrm{m}$, $\csig = 1.25$, $T = 10^{-2}$, semilla 42, $N = 177\,710$, Figura~\ref{fig:dens_especie_acum}): el ajuste lineal en $r \in [1.0, 38.4]\,\mu\mathrm{m}$ sobre la acumulada geométrica arroja $\phi_{0,s} = 0.1813$, $\phi_{0,\ell} = 0.1789$, $\phi_{0,\mathrm{tot}} = 0.3602$ (frente a $\phi_0 = 0.3595$ medido sobre $F$). En el \emph{bulk} exacto $[1.0, \Ragg - 2r_\ell] = [1.0, 36.8]\,\mu\mathrm{m}$ se obtiene equilibrio casi perfecto entre especies: $\phi_s = 0.1797 \pm 0.0100$ y $\phi_\ell = 0.1797 \pm 0.0186$ ($\phi_{\mathrm{tot}} = 0.3594$); al restringir a $[1.0, \Ragg - 4r_\ell]$ queda un ligero exceso de chicos ($\Delta\phi = +0.0105$) compensado por un pico de grandes adyacente a $\Ragg - r_\ell$.
+  \item \textbf{Estructura de pared de granos grandes}: el control \texttt{tools/control\_radial\_centros.py} ($\Ragg = 20\,\mu\mathrm{m}$, $\csig = 1.5$, $T = 10^{-4}$) midió que el $52\,\%$ de los centros grandes cae en el $10\,\%$ exterior del radio (distribución uniforme: $27\,\%$) y el $35\,\%$ en el $5\,\%$ exterior (uniforme: $14\,\%$), fenómeno que persiste incluso con $N_s = 0$ (solo grandes) y explica el pico cercano a $\Ragg - r_\ell$ visible en la Figura~\ref{fig:dens_especie_acum}.
+  \item \textbf{Polidisperso continuo} ($\Ragg = 40\,\mu\mathrm{m}$, $\alpha = 3$, $r \in [0.4, 1.6]\,\mu\mathrm{m}$, $\csig = 1.25$, $T = 10^{-2}$, semilla 42; Figuras~\ref{fig:phi_geo_total} y \ref{fig:plot_nuevo}): tanto la acumulada geométrica exacta como el diagnóstico sobre el campo suavizado $F$ convergen a $\phi_0 = 0.361$ en el \emph{bulk}, pero la comparación entre ambas figuras evidencia la diferencia de borde: en la Figura~\ref{fig:phi_geo_total} el volumen sólido termina exactamente en $r = \Ragg$ ($\text{fracción dentro} = 1.000000$), mientras que en la Figura~\ref{fig:plot_nuevo} las colas del kernel gaussiano filtran densidad más allá de $40\,\mu\mathrm{m}$ y redondean la caída superficial.
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.95\textwidth]{densidad_por_especie_acum.png}
+  \caption{Dato numérico del repositorio (\texttt{grafico\_phi.py}, bidisperso $\Ragg=40\,\mu\mathrm{m}$, $\csig=1.25$, $T=10^{-2}$, semilla~42, $\Delta r = 3.20\,\mu\mathrm{m}$): volumen sólido acumulado $M_i(V)$ por especie (izquierda) y derivada geométrica continua $\phi_i(r) = \dd M_i/\dd V$ (derecha), mostrando la homogeneidad del \emph{bulk} ($\phi_{0,s}=0.181$, $\phi_{0,\ell}=0.179$) y la zona de exclusión en $r > \Ragg - r_\ell$.}
+  \label{fig:dens_especie_acum}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.95\textwidth]{phi_geometrico_total.png}
+  \caption{Dato numérico del repositorio (\texttt{clase\_02\_ensamblaje\_continuo.py}, polidisperso continuo $\Ragg=40\,\mu\mathrm{m}$, $\alpha=3$, $r\in[0.4,1.6]\,\mu\mathrm{m}$, $\csig=1.25$, semilla~42): acumulada geométrica exacta por lente esférica $M(V)$ (izquierda, $\phi_0=0.361$) y derivada continua $\phi(r)$ (derecha, $\Delta r = 3.20\,\mu\mathrm{m}$).}
+  \label{fig:phi_geo_total}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.95\textwidth]{plot_nuevo.png}
+  \caption{Dato numérico del repositorio (\texttt{clase\_02\_ensamblaje\_continuo.py}, misma corrida que la Figura~\ref{fig:phi_geo_total}): diagnóstico acumulativo calculado sobre el campo suavizado $F$. Nótese la coincidencia del ajuste de \emph{bulk} ($\phi_0=0.361$) y la filtración de la cola gaussiana para $r > \Ragg$ ausente en el diagnóstico geométrico exacto.}
+  \label{fig:plot_nuevo}
+\end{figure}

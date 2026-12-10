@@ -1,0 +1,126 @@
+\chapter{Muestreo isotrópico y selección de candidatas mediante distribución de Boltzmann}
+\label{ch:boltzmann}
+
+Una vez seleccionado el grano padre $P$ de posición $\vect{r}_P$ y radio $r_P$, el algoritmo propone $K$ posiciones candidatas sobre la esfera de contacto de radio $d_0(r_P, r_{\mathrm{cand}})$ centrada en $\vect{r}_P$, descarta las que violan el confinamiento geométrico o solapan con terceros granos, y elige una dirección final ponderada por el campo local de densidad $F$. En este capítulo se derivan la medida uniforme exacta sobre $S^{2}$, el esquema probabilístico de Boltzmann con desplazamiento numérico estable, sus regímenes límite y la evidencia empírica disponible sobre el papel físico de la temperatura $T$.
+
+\section{Muestreo uniforme sobre $S^{2}$ y cuantificación del sesgo polar}
+\label{sec:muestreo_S2}
+
+Una posición candidata en equilibrio JKR respecto del padre $P$ tiene la forma
+\begin{equation}
+  \vect{r}_{\mathrm{cand}} = \vect{r}_P + d_0\,\hat{u},
+  \qquad
+  \hat{u} = (\sin\theta\cos\varphi,\; \sin\theta\sin\varphi,\; \cos\theta) \in S^{2},
+  \label{eq:pos_cand_esfera}
+\end{equation}
+donde $\theta \in [0,\pi]$ es la colatitud y $\varphi \in [0, 2\pi)$ el acimut. Para que el crecimiento del agregado sea estrictamente isotrópico (invariante bajo rotaciones $SO(3)$), la probabilidad de generar $\hat{u}$ dentro de un elemento de área superficial $\dd\Omega$ sobre la esfera unitaria debe ser proporcional a $\dd\Omega$:
+\begin{equation}
+  p_{\Omega}(\theta, \varphi)\dd\Omega = \frac{1}{4\pi}\dd\Omega
+  = \frac{1}{4\pi}\sin\theta\dd\theta\dd\varphi
+  = \frac{1}{4\pi}\bigl(-\dd(\cos\theta)\bigr)\dd\varphi.
+  \label{eq:jacobiano_S2}
+\end{equation}
+Introduciendo la variable $z = \cos\theta \in [-1, 1]$ ($\dd z = -\sin\theta\dd\theta$), la densidad conjunta factoriza en dos distribuciones uniformes independientes:
+\begin{equation}
+  p(z, \varphi) = \frac{1}{2}\cdot\frac{1}{2\pi},
+  \qquad
+  z \sim \mathcal{U}(-1, 1),
+  \qquad
+  \varphi \sim \mathcal{U}(0, 2\pi).
+  \label{eq:arquimedes_marsaglia}
+\end{equation}
+La reconstrucción cartesiana (parametrización de Arquímedes/Marsaglia, implementada en \texttt{muestrear\_esfera\_unitaria} y en \texttt{\_proponer\_candidata\_confinada\_jit}) resulta algebraica y evita funciones trigonométricas inversas:
+\begin{equation}
+  r_\perp = \sqrt{1 - z^{2}}, \qquad
+  \hat{u} = (r_\perp\cos\varphi,\; r_\perp\sin\varphi,\; z).
+  \label{eq:reconstruccion_u}
+\end{equation}
+
+\paragraph{Cuantificación del sesgo polar si se muestrea $\theta$ uniforme.}
+Si, en cambio, se eligiera erróneamente $\theta \sim \mathcal{U}(0,\pi)$ y $\varphi \sim \mathcal{U}(0,2\pi)$, la densidad conjunta en coordenadas angulares sería $q(\theta,\varphi) = \frac{1}{2\pi^{2}}$. Expresada por unidad de ángulo sólido $\dd\Omega = \sin\theta\dd\theta\dd\varphi$, la densidad superficial resultante sobre $S^{2}$ es
+\begin{equation}
+  q_{\Omega}(\theta, \varphi) = \frac{q(\theta, \varphi)}{\sin\theta}
+  = \frac{1}{2\pi^{2}\sin\theta},
+  \label{eq:sesgo_polar}
+\end{equation}
+que \textbf{diverge como $\theta^{-1}$} en el polo norte ($\theta \to 0$) y como $(\pi - \theta)^{-1}$ en el polo sur ($\theta \to \pi$). Cuantitativamente, en los dos casquetes polares definidos por $\theta \in [0, \theta_0] \cup [\pi - \theta_0, \pi]$:
+\begin{equation}
+  P_{\mathrm{unif}\,\theta}(\text{casquetes}) = \frac{2\theta_0}{\pi},
+  \qquad
+  P_{\mathrm{isotr}}(\text{casquetes}) = 1 - \cos\theta_0.
+  \label{eq:casquetes_sesgo}
+\end{equation}
+Para $\theta_0 = 15^{\circ} = \pi/12$, la fracción real de área superficial es $1 - \cos(15^{\circ}) \approx 3.41\,\%$, pero el muestreo uniforme en $\theta$ deposita allí el $2(\pi/12)/\pi = 16.67\,\%$ de las candidatas (una sobrerrepresentación de $4.89\times$; para $\theta_0 = 5^{\circ}$ alcanza $14.6\times$). En un agregado granular, ese sesgo imprimiría una anisotropía axial artificial a lo largo del eje $z$.
+
+\section{Regla de ruleta de Boltzmann y estabilidad numérica}
+\label{sec:ruleta_boltzmann}
+
+Tras evaluar el confinamiento y el chequeo de no solapamiento sobre los $K$ intentos de~\eqref{eq:reconstruccion_u}, sobrevive un conjunto de $n_{\mathrm{cand}} \le K$ posiciones candidatas válidas $\{\vect{r}_1, \dots, \vect{r}_{n_{\mathrm{cand}}}\}$ con densidades locales leídas del campo $F$: $\rho_i = F(\vect{r}_i) \ge 0$. La regla de selección por ruleta de Boltzmann asigna a cada candidata $i$ una probabilidad
+\begin{equation}
+  P_i = \frac{w_i}{\sum_{j=1}^{n_{\mathrm{cand}}} w_j},
+  \qquad
+  w_i = \exp\!\left(-\frac{\rho_i - \rho_{\min}}{T}\right),
+  \qquad
+  \rho_{\min} = \min_{1 \le j \le n_{\mathrm{cand}}} \rho_j,
+  \label{eq:boltzmann_ruleta}
+\end{equation}
+donde $T > 0$ es una temperatura efectiva adimensional.
+
+\begin{proposicion}[Invarianza traslacional y estabilidad en aritmética IEEE~754]
+\label{prop:invarianza_boltzmann}
+La distribución~\eqref{eq:boltzmann_ruleta} es algebraicamente idéntica a la forma canónica no desplazada $P_i^{\mathrm{can}} = \frac{e^{-\rho_i/T}}{\sum_j e^{-\rho_j/T}}$, pero acota estrictamente todos los pesos a $w_i \in (0, 1]$ con al menos un peso exactamente igual a $1$, impidiendo el subdesbordamiento (\emph{underflow}) numérico del denominador cuando $T \to 0^{+}$.
+\end{proposicion}
+
+\begin{proof}
+Multiplicando numerador y denominador de la forma canónica por el factor positivo $e^{+\rho_{\min}/T}$:
+\begin{equation*}
+  P_i^{\mathrm{can}}
+  = \frac{e^{-\rho_i/T}\,e^{+\rho_{\min}/T}}{\sum_{j=1}^{n_{\mathrm{cand}}} e^{-\rho_j/T}\,e^{+\rho_{\min}/T}}
+  = \frac{\exp\!\left(-(\rho_i - \rho_{\min})/T\right)}{\sum_{j=1}^{n_{\mathrm{cand}}} \exp\!\left(-(\rho_j - \rho_{\min})/T\right)}
+  = P_i.
+\end{equation*}
+En aritmética de doble precisión (\texttt{float64}), el menor número positivo representable antes del \emph{underflow} a cero es $\approx 2.2\times 10^{-308}$ ($e^{-709}$). En el interior del agregado ($\rho_i \approx 0.35$) y a temperatura baja ($T = 10^{-4}$), el exponente no desplazado vale $-\rho_i/T \approx -3500 < -709$: todos los términos $e^{-\rho_i/T}$ se redondean a $0.0$ y la razón $0/0$ produce \texttt{NaN}. Con el desplazamiento por $\rho_{\min}$ (equivalente al truco \emph{log-sum-exp}), el argumento $-(\rho_i - \rho_{\min})/T \le 0$ satisface $w_{i^*} = e^{0} = 1$ para todo $i^* \in \arg\min_j \rho_j$, garantizando $\sum_j w_j \ge 1$ para cualquier $T > 0$ arbitrariamente pequeño.
+\end{proof}
+
+\section{Regímenes límite y análisis dimensional de $T$}
+\label{sec:regimenes_T}
+
+En el exponente de~\eqref{eq:boltzmann_ruleta}, el numerador $\rho_i - \rho_{\min}$ proviene del campo $F$, que es una fracción de volumen sólido local (adimensional). Para que el argumento de la exponencial sea adimensional, \textbf{$T$ es un parámetro adimensional expresado en las mismas unidades que $F$}: mide la tolerancia típica $\Delta\rho$ respecto del mínimo local que el algoritmo acepta con probabilidad comparable a la del óptimo.
+
+Definamos la entropía de Shannon de la selección sobre las $n_{\mathrm{cand}}$ candidatas válidas como $H(T) = -\sum_{i=1}^{n_{\mathrm{cand}}} P_i \ln P_i$, y sea $\mathcal{M} = \{i : \rho_i = \rho_{\min}\}$ el conjunto de mínimos (usualmente $|\mathcal{M}| = 1$ en un campo continuo). Los dos regímenes límite asintóticos son:
+
+\begin{enumerate}
+  \item \textbf{Límite determinista ($T \to 0^{+}$)}: para todo $i \notin \mathcal{M}$ se tiene $\rho_i - \rho_{\min} > 0$, de modo que $w_i = \exp(-(\rho_i - \rho_{\min})/T) \to 0$, mientras que $w_i = 1$ para $i \in \mathcal{M}$. Por lo tanto:
+  \begin{equation}
+    \lim_{T \to 0^{+}} P_i = \frac{1}{|\mathcal{M}|}\,\ind{i \in \mathcal{M}},
+    \qquad
+    \lim_{T \to 0^{+}} H(T) = \ln |\mathcal{M}| \;\; (= 0 \text{ si el mínimo es único}).
+    \label{eq:lim_T0}
+  \end{equation}
+  Se recupera exactamente la regla voraz (\emph{greedy}) $\arg\min_i \rho_i$ del prototipo original (\texttt{argentine.py}), empujando cada grano hacia el gradiente más empinado de vacío local.
+  \item \textbf{Límite puramente aleatorio ($T \to \infty$)}: expandiendo $\exp(-(\rho_i - \rho_{\min})/T) = 1 - \frac{\rho_i - \rho_{\min}}{T} + \mathcal{O}(T^{-2})$, todos los pesos tienden a $1$:
+  \begin{equation}
+    \lim_{T \to \infty} P_i = \frac{1}{n_{\mathrm{cand}}},
+    \qquad
+    \lim_{T \to \infty} H(T) = \ln n_{\mathrm{cand}}.
+    \label{eq:lim_Tinf}
+  \end{equation}
+  La elección direccional alcanza la máxima entropía posible (idéntica a la dirección aleatoria de AGGENT en Millán et al., 2025, aunque conservando la selección del padre más vacío a través del \emph{Min-Heap}).
+\end{enumerate}
+
+En la producción actual (\nolinkurl{generador.py}, \nolinkurl{clase_02_ensamblaje_continuo.py}) se adopta $T = 10^{-2}$: dado que las variaciones locales de $F$ entre caras de una esfera de contacto son $\Delta\rho \sim 0.02\text{--}0.10$, un valor $T = 10^{-2}$ penaliza fuertemente direcciones hacia zonas ocupadas ($e^{-5} \approx 6.7\times 10^{-3}$) mientras preserva suavidad estadística entre huecos casi degenerados ($\Delta\rho \lesssim 0.01$).
+
+\section{Evidencia empírica del rol de $T$ y limitaciones actuales}
+\label{sec:evidencia_T}
+
+\paragraph{Dato numérico del repositorio (control $2\times 2$ en \texttt{tools/control\_sigma\_T.py}).}
+Retomando la Tabla~\ref{tab:control_2x2} del Capítulo~\ref{ch:campo_densidad} ($\Ragg = 20.0\,\mu\mathrm{m}$, bidisperso $r_s=0.4$, $r_\ell=1.6\,\mu\mathrm{m}$, $N=22\,230$, 1 realización por celda), al variar $T$ en nueve órdenes de magnitud entre los dos extremos asintóticos ($T = 10^{-4} \approx 0^{+}$ y $T = 10^{5} \approx \infty$) con el kernel proporcional $\sigma_i = 1.5 r_i$:
+\begin{itemize}
+  \item \textbf{Invariancia de la topología gruesa}: los pares inter-especie pasan apenas de $8433$ a $8561$ ($+1.5\,\%$) y $\langle Z_\ell \rangle$ de $26.65$ a $27.03$. Análogamente, con $\sigma$ global, el sistema permanece segregado en ambos extremos ($7$ vs.\ $3$ pares $s\ell$, $\langle Z_\ell\rangle \approx 2.01$). Esto refuta la conjetura de que $T$ sea el parámetro que controla la segregación.
+  \item \textbf{Efecto fino sobre el reparto radial}: $T$ \emph{no} es neutro respecto de la distribución radial de especies. Al subir de $T = 10^{-4}$ a $T = 10^{5}$ con $\sigma_i = 1.5 r_i$, la fracción volumétrica de chicos en el \emph{bulk} desciende de $\phi_s = 0.1973$ a $0.1785$ ($\Delta\phi_s \approx -0.019$) y la de grandes asciende de $\phi_\ell = 0.1499$ a $0.1921$ ($\Delta\phi_\ell \approx +0.042$), con $\phi_{\mathrm{tot}}$ pasando de $0.3472$ a $0.3705$.
+\end{itemize}
+El mecanismo físico es claro: en $T \to 0^{+}$, durante la Fase~1 cada grano grande elige de manera determinista el hueco de menor densidad (dirigiéndose preferentemente hacia la frontera aún vacía antes de que se cierren los \emph{ghosts}), lo que acentúa el vaciamiento interior de grandes; a $T \gg 1$, la orientación isotrópica aleatoria alrededor del padre amortigua esa deriva radial hacia la pared en $\Delta\phi \approx 0.02\text{--}0.04$.
+
+\begin{hipotesis}[Alcance y limitación actual sobre $T$]
+La evidencia cuantitativa sobre $T$ en el repositorio corresponde a una única realización por celda en geometría bidispersa a $\Ragg = 20\,\mu\mathrm{m}$ con $\csig = 1.5$ (\texttt{notes/verificacion\_bisdisperso.md}). Queda pendiente ejecutar un barrido sistemático multi-semilla en $T \in [10^{-4}, 10^{2}]$ para el régimen \textbf{polidisperso continuo} ($\alpha = 3$, $\csig = 1.25$) a fin de separar rigurosamente el desplazamiento sistemático $\Delta\phi(T)$ del ruido entre semillas y verificar si $T \in [10^{-2}, 10^{-1}]$ minimiza simultáneamente la heterogeneidad radial y el pico de pared.
+\end{hipotesis}

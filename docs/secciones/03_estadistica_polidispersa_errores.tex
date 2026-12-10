@@ -1,0 +1,341 @@
+\chapter{Ley de Pareto truncada, presupuesto de volumen y análisis de errores en función de $N$}
+\label{ch:estadistica_polidispersa}
+
+Tenemos una \textit{power law} de la forma $p_{N}(r) \propto r^{-\alpha}$ con la cual queremos ir muestreando radios de partículas hasta cumplir un presupuesto de volumen fijo. Para ello analizaremos $p_{N}(r)$, sus momentos, la distribución ponderada por volumen, la dispersión de los histogramas empíricos y, finalmente, la propagación de errores estadísticos sobre el volumen total, la fracción de empaquetamiento $\phisim$ y los perfiles radiales $\phi(r)$ en función del número de granos $N$.
+
+\section{Normalización, CDF y transformación inversa}
+\label{sec:pareto_norm_cdf}
+
+Nuestra distribución de radios tiene un dominio de tamaño restringido, por ello se conoce como ley de Pareto truncada o restringida. Sea su dominio $[\rmin, \rmax]$, donde $\rmax > \rmin > 0$; otros casos se consideran degenerados.
+
+Entonces nuestra función de densidad de probabilidad (PDF) es:
+\begin{equation}
+  p_{N}(r) = C r^{-\alpha}, \quad r \in [\rmin, \rmax] = \Omega.
+  \label{eq:pdf_pareto}
+\end{equation}
+
+Para cualquier $\alpha \neq 1$ se puede normalizar como:
+\begin{equation}
+  \begin{aligned}
+    \int_{\Omega} p_{N}(r)\dd r &= 1 \\
+    C \int_{\Omega} r^{-\alpha}\dd r &= 1 \\
+    \left. \frac{C}{1-\alpha} r^{1-\alpha} \right|_{\partial \Omega} &= 1 \\
+    C &= \frac{1-\alpha}{\rmax^{1-\alpha} - \rmin^{1-\alpha}}.
+  \end{aligned}
+  \label{eq:norm_pareto}
+\end{equation}
+\begin{observacion}
+En el caso singular $\alpha = 1$, la integral produce un logaritmo natural: $C = [\ln(\rmax/\rmin)]^{-1}$, $F_N(r) = \frac{\ln(r/\rmin)}{\ln(\rmax/\rmin)}$ y $r(u) = \rmin(\rmax/\rmin)^u$. En todo lo que sigue nos concentramos en el régimen general $\alpha \neq 1$, con foco en $\alpha = 3$.
+\end{observacion}
+
+Integrando en un dominio $\omega(r) = [\rmin, r]$ obtenemos la función de distribución acumulada (CDF) como:
+\begin{equation}
+  F_{N}(r) = \int_{\omega(r)} p_{N}(r')\dd r'
+           = C \int_{\omega(r)} (r')^{-\alpha}\dd r'
+           = \frac{r^{1-\alpha} - \rmin^{1-\alpha}}{\rmax^{1-\alpha} - \rmin^{1-\alpha}}.
+  \label{eq:cdf_pareto}
+\end{equation}
+
+Entonces podemos usar el método de la transformación inversa para samplear $r$ de $p_{N}(r)$. Si $U \sim \mathcal{U}(0,1)$ es una variable aleatoria uniforme en el intervalo $[0,1]$, la variable $r = F_{N}^{-1}(U)$ se distribuye según $p_{N}(r)$. Por lo que si despejamos $r$ de $u = F_{N}(r)$ nos queda:
+\begin{equation}
+  r(u) = F_{N}^{-1}(u)
+       = \left[ \rmin^{1-\alpha} + u \left( \rmax^{1-\alpha} - \rmin^{1-\alpha} \right) \right]^{\frac{1}{1-\alpha}}.
+  \label{eq:inv_cdf_pareto}
+\end{equation}
+
+Ya con esto podemos empezar a generar partículas de radio $r$ tal que $r \sim p_{N}(r)$ para llenar cierto volumen $V$. Sin embargo, ¿cómo sabemos cuántas partículas necesitaremos? Bueno, para ello necesitaremos los momentos de la función $p_{N}(r)$.
+
+\section{Momentos, densidad de volumen y número esperado de granos}
+\label{sec:momentos_volumen}
+
+Los momentos de orden $k$ caracterizan a una función y se calculan como:
+\begin{equation}
+  \langle r^{k} \rangle = \int_{\Omega} r^{k} p_{N}(r)\dd r.
+  \label{eq:momento_def}
+\end{equation}
+
+Si hacemos las cuentas (para $1 + k - \alpha \neq 0$; en el caso $1 + k - \alpha = 0$ resulta $\langle r^k \rangle = C \ln(\rmax/\rmin)$), tenemos que:
+\begin{equation}
+  \begin{aligned}
+    \langle r^{k} \rangle &= C \int_{\Omega} r^{k-\alpha}\dd r \\
+    &= \left. \frac{C}{1+k-\alpha} r^{1+k-\alpha} \right|_{\partial \Omega}.
+  \end{aligned}
+  \label{eq:momento_general}
+\end{equation}
+
+Esto nos va a ayudar a encontrar $N_{\mathrm{esp}}$. Sean $M$ puntos independientes muestreados de $p_{N}(r)$ y sumamos sus volúmenes:
+\begin{equation}
+  \frac{4}{3}\pi \left(r_{1}^{3} + r_{2}^{3} + \cdots + r_{M}^{3}\right) = V_{M}.
+\end{equation}
+
+Si multiplicamos y dividimos por $M$, tenemos el promedio de una distribución de radios al cubo, que resulta ser el tercer momento de $p_{N}(r)$ en el límite esperado:
+\begin{equation}
+  \begin{aligned}
+    \frac{4}{3} M \pi \left(\frac{1}{M} \sum_{i=1}^{M} r_{i}^{3}\right) &= V_{M}, \\
+    \frac{4}{3} M \pi \langle r^{3} \rangle &= \E[V_{M}].
+  \end{aligned}
+\end{equation}
+
+Ahora $M$ es nuestra variable libre, pero podemos preguntarnos cuántos $\frac{4}{3}\pi \langle r^{3} \rangle$ son necesarios para llenar un volumen de dominio $V_{\mathrm{agg}}$ en una fracción representada por $\phiobj$. Tendríamos que:
+\begin{equation}
+  \begin{gathered}
+    \frac{4}{3} N_{\mathrm{esp}} \pi \langle r^{3} \rangle = V_{\mathrm{agg}}\,\phiobj, \\
+    N_{\mathrm{esp}} = \frac{\left(\dfrac{V_{\mathrm{agg}}}{\frac{4}{3}\pi}\right) \phiobj}{\langle r^{3} \rangle}.
+  \end{gathered}
+  \label{eq:N_esp_general}
+\end{equation}
+
+La geometría del dominio modifica el prefactor geométrico de forma crucial:
+\begin{itemize}
+  \item \textbf{Agregado esférico de radio $\Ragg$} ($V_{\mathrm{agg}} = \frac{4}{3}\pi\Ragg^{3}$): el factor $\frac{4}{3}\pi$ se cancela exactamente y resulta
+  \begin{equation}
+    N_{\mathrm{esp}}^{\mathrm{esf}} = \frac{\Ragg^{3}\,\phiobj}{\langle r^{3} \rangle}.
+    \label{eq:N_esp_esfera}
+  \end{equation}
+  \item \textbf{Caja cúbica periódica de lado $\Lbox$} ($V_{\mathrm{agg}} = \Lbox^{3}$, usada en \texttt{generador\_periodico.py}): el factor $\frac{4}{3}\pi$ \emph{no} se cancela y debe retenerse explícitamente:
+  \begin{equation}
+    N_{\mathrm{esp}}^{\mathrm{caja}} = \frac{\Lbox^{3}\,\phiobj}{\frac{4}{3}\pi\,\langle r^{3} \rangle}.
+    \label{eq:N_esp_caja}
+  \end{equation}
+  Omitir ese factor sobreestima $N_{\mathrm{esp}}$ por $\frac{4}{3}\pi \approx 4.1888$, un error documentado y corregido durante el desarrollo del benchmark periódico (\texttt{notes/reporte\_benchmark\_motor.md}).
+\end{itemize}
+
+Veamos la expresión de $\langle r^{3} \rangle$ para $\alpha = 3$, que es el caso observado en medios granulares astrofísicos y de montaña:
+\begin{equation}
+  \begin{aligned}
+    \langle r^{3} \rangle &= \frac{-2}{\rmax^{-2} - \rmin^{-2}} (\rmax - \rmin) \\
+    &= \frac{2 \rmax^{2} \rmin^{2}}{\rmax^{2} - \rmin^{2}} (\rmax - \rmin)
+     = \frac{2 \rmax^{2} \rmin^{2}}{\rmax + \rmin}.
+  \end{aligned}
+  \label{eq:r3_alpha3}
+\end{equation}
+
+En términos de la razón de escalas adimensional $\lambda \equiv \rmax/\rmin$, el tercer momento se escribe como:
+\begin{equation}
+  \langle r^{3} \rangle = \frac{2 \lambda^{2}}{\rmin^{-3}(1+\lambda)} = \frac{2\lambda^{2}}{1+\lambda}\,\rmin^{3}.
+  \label{eq:r3_lambda}
+\end{equation}
+
+Por lo que $N_{\mathrm{esp}}$ en geometría esférica adquiere la forma simplificada:
+\begin{equation}
+  N_{\mathrm{esp}} = \frac{\Ragg^{3}\,\phiobj\,\rmin^{-3}(1+\lambda)}{2 \lambda^{2}}
+                   = \frac{\phiobj}{2}\left(\frac{\Ragg}{\rmin}\right)^{3}\frac{1+\lambda}{\lambda^{2}}.
+  \label{eq:N_esp_lambda}
+\end{equation}
+
+Para $\lambda \gg 1$,
+\begin{equation*}
+  N_{\mathrm{esp}} = \frac{\phiobj}{2}\left(\frac{\Ragg}{\rmin}\right)^{3}\left[\frac{1}{\lambda} + \mathcal{O}\!\left(\frac{1}{\lambda^{2}}\right)\right]
+  \propto \frac{\rmin^{-3}}{\lambda} + \mathcal{O}\!\left(\frac{1}{\lambda^{2}}\right).
+\end{equation*}
+Esto tiene sentido físico inmediato, pues mientras más chica es la partícula mínima, más granos se van a necesitar, y si $\phiobj^{1/3}\Ragg \in [\rmin, \rmax]$ entonces existe una probabilidad no nula de que baste una sola partícula para cubrir (o exceder) todo el presupuesto de volumen.
+
+Si en una realización se muestrea un grano con $r > \phiobj^{1/3}\Ragg$, su volumen individual ya supera $\phiobj V_{\mathrm{agg}}$ y la partícula debería rechazarse; queda abierto al análisis el régimen extremo en que $\rmax > \phiobj^{1/3}\Ragg$, donde truncar por rechazo efectivo recorta el soporte superior a $\tilde{r}_{\max} = \phiobj^{1/3}\Ragg$ y modifica el número esperado de partículas sin sesgar arbitrariamente la distribución hacia radios chicos. En el régimen de producción habitual ($\Ragg = 40\,\mu\mathrm{m}$, $\phiobj = 0.35$, $\rmax = 1.6\,\mu\mathrm{m}$), se cumple $\phiobj^{1/3}\Ragg \approx 28.2\,\mu\mathrm{m} \gg \rmax$, muy lejos de ese límite degenerado.
+
+Hasta ahora vimos el aporte de volumen ($V$) de toda la distribución, pero ¿cuánto volumen aporta un intervalo $[r, r+\dd r]$? Esto define la densidad ponderada por volumen $p_{V}(r)$:
+\begin{equation}
+  \begin{aligned}
+    p_{V}(r) &= \frac{r^{3} p_{N}(r)}{\langle r^{3} \rangle} \\
+    &= \frac{C r^{3} r^{-3}}{2 \rmax^{2} \rmin^{2}} (\rmax + \rmin) \\
+    &= \frac{2 \rmax^{2} \rmin^{2}}{\rmax^{2} - \rmin^{2}} \cdot \frac{\rmax + \rmin}{2 \rmax^{2} \rmin^{2}} \\
+    &= \frac{\rmax + \rmin}{\rmax^{2} - \rmin^{2}}
+     = \frac{\rmax + \rmin}{(\rmax + \rmin)(\rmax - \rmin)}, \\
+    p_{V}(r) &= \frac{1}{\rmax - \rmin}.
+  \end{aligned}
+  \label{eq:pv_uniforme}
+\end{equation}
+
+Esto nos muestra una propiedad notable del exponente $\alpha = 3$: \emph{todos los tamaños aportan exactamente la misma proporción de volumen para un mismo ancho de dominio}. Sean $A_{1}, A_{2} \subseteq [\rmin, \rmax]$ tales que $A_{1} \neq A_{2}$ y con igual medida de Lebesgue $\mu(A_{1}) = \mu(A_{2})$; entonces la porción de volumen que aporta $A_{i}$ es:
+\begin{equation}
+  \int_{A_{i}} p_{V}(r)\dd r = \frac{1}{\rmax - \rmin} \int_{A_{i}}\dd r = \frac{\mu(A_{i})}{\rmax - \rmin}.
+\end{equation}
+Como tienen la misma medida $\mu(A_{i})$, las proporciones volumétricas de ambos intervalos son idénticas.
+
+\section{Histogramas ponderados por volumen y dispersión por bin}
+\label{sec:histogramas_dispersion}
+
+Cuando se samplean datos de una variable aleatoria, es común armar histogramas lineales con ancho $\Delta r_{k}$. Si quisiéramos ver cuánta proporción de volumen aporta cada intervalo, tendríamos que definir un peso $w_{i} \propto r_{i}^{3}$ de tal forma que cada dato esté multiplicado por:
+\begin{equation}
+  w_{i} = \frac{r_{i}^{3}}{\sum_{j=1}^{N} r_{j}^{3}}.
+\end{equation}
+Luego se divide por el ancho del intervalo.
+
+Entonces, si particionamos $[\rmin,\rmax]$ en $M$ bines $B_{k} = [b_{k-1}, b_{k})$, con $\mu(B_{k}) = b_{k} - b_{k-1} = \Delta r_{k}$, $B_{1} = [\rmin, b_{1})$ y $B_{M} = [b_{M-1}, \rmax]$, al sumar todos los pesos dentro de un bin $B_{k}$ tenemos:
+\begin{equation}
+  \hat{p}_{V}(B_{k}) = \sum_{i : r_{i} \in B_{k}} w_{i}
+                     = \frac{\sum_{i : r_{i} \in B_{k}} r_{i}^{3}}{\sum_{j=1}^{N} r_{j}^{3}}.
+\end{equation}
+
+Ahora la suma satisface $\sum_{k=1}^{M} \hat{p}_{V}(B_{k}) = 1$; sin embargo, si se duplica $M$, $\hat{p}_{V}(B_{k})$ cae a la mitad. Es por eso que se divide por $\Delta r_{k}$ para definir el estimador de densidad volumétrica:
+\begin{equation}
+  \hat{h}_{k} = \frac{\hat{p}_{V}(B_{k})}{\Delta r_{k}} \quad \left[\frac{1}{\mu\mathrm{m}}\right].
+  \label{eq:hk_def}
+\end{equation}
+
+Si definimos la variable aleatoria indicadora ponderada por volumen:
+\begin{equation}
+  X_{i} = \frac{4}{3}\pi r_{i}^{3} \operatorname{rect}_{B_{k}}(r_{i})
+        = \frac{4}{3}\pi r_{i}^{3}\,\ind{B_{k}}(r_{i}),
+  \label{eq:Xi_def}
+\end{equation}
+procedemos a calcular su primer y segundo momento bajo $\alpha = 3$:
+\begin{equation}
+  \begin{aligned}
+    \E[X_{i}] &= \int_{\Omega} \left(\frac{4}{3}\pi r^{3}\,\ind{B_{k}}(r)\right) p_{N}(r)\dd r
+               = \frac{4\pi}{3} \int_{B_{k}} r^{3} \cdot C r^{-3}\dd r \\
+              &= \frac{4\pi}{3} C \mu(B_{k}) = \frac{4\pi C \Delta r_{k}}{3}.
+  \end{aligned}
+  \label{eq:EXi}
+\end{equation}
+
+Supongamos que los bines son iguales ($\Delta r_k = \Delta r$, con $B_k = [r_k, r_k + \Delta r)$) y sigamos:
+\begin{equation}
+  \E[X_{i}^{2}] = \left(\frac{4\pi}{3}\right)^{2} \int_{B_{k}} r^{6} C r^{-3}\dd r
+                = \left(\frac{4\pi}{3}\right)^{2} \frac{C}{4} \left[(r_{k} + \Delta r)^{4} - r_{k}^{4}\right].
+  \label{eq:EXi2}
+\end{equation}
+
+Haciendo uso del olfato físico vemos que aparece un $\Delta r$ dentro de un binomio a la cuarta potencia; no aproximaremos de momento, para no perder la estructura exacta.
+
+Se tiene que el volumen total en el bin $k$ es $V_{k} = \sum_{i=1}^{N} X_{i}$; por independencia de los muestreos, $\Var\!\left(\sum_{i=1}^{N} X_{i}\right) = \sum_{i=1}^{N} \Var(X_{i})$, entonces:
+\begin{equation}
+  \begin{aligned}
+    \Var(V_{k}) &= N \Var(X_{i}) \\
+    &= N \left( \E[X_{i}^{2}] - \E[X_{i}]^{2} \right) \\
+    &= N \left[ \left(\frac{4\pi}{3}\right)^{2} \frac{C}{4}\left((r_{k} + \Delta r)^{4} - r_{k}^{4}\right) - \left(\frac{4\pi}{3}\right)^{2} (C \Delta r)^{2} \right].
+  \end{aligned}
+  \label{eq:Var_Vk}
+\end{equation}
+
+Recordando que $\E[\hat{h}_{k}] = \frac{1}{\rmax - \rmin}$ y además $\hat{h}_{k} = \frac{V_{k}}{V_{\mathrm{tot}} \Delta r}$, podemos reconstruir la desviación estándar $\hat{\sigma}_{h_{k}}$ sustituyendo en primer orden $V_{\mathrm{tot}}$ por su esperanza $\E[V_{\mathrm{tot}}] = N \frac{4}{3}\pi \langle r^{3} \rangle$:
+\begin{equation}
+  \begin{aligned}
+    \hat{\sigma}_{h_{k}} &= \sqrt{\Var\!\left(\frac{V_{k}}{V_{\mathrm{tot}} \Delta r}\right)} \\
+    &\simeq \frac{3}{4 N \pi \langle r^{3} \rangle \Delta r} \sqrt{\Var(V_{k})} \\
+    &= \frac{3}{4 N \pi \langle r^{3} \rangle \Delta r} \sqrt{N \left(\E[X_{i}^{2}] - \E[X_{i}]^{2}\right)}.
+  \end{aligned}
+  \label{eq:sigma_hk_paso1}
+\end{equation}
+
+Para simplificar $\E[X_{i}^{2}]$ definimos una escala radial efectiva $s$ dentro del bin $B_k$ mediante el teorema del valor medio integral:
+\begin{equation}
+  \int_{r_{k}}^{r_{k}+\Delta r} r^{3}\dd r = s^{3}\,\Delta r,
+  \label{eq:def_s}
+\end{equation}
+con lo cual $\E[X_{i}^{2}]$ toma la forma compacta:
+\begin{equation}
+  \begin{aligned}
+    \E[X_{i}^{2}] &= \left(\frac{4\pi}{3}\right)^{2} C s^{3} \Delta r, \\
+    s &= \left(\frac{(r_{k} + \Delta r)^{4} - r_{k}^{4}}{4 \Delta r}\right)^{1/3}.
+  \end{aligned}
+  \label{eq:EXi2_con_s}
+\end{equation}
+
+Sustituyendo~\eqref{eq:EXi} y \eqref{eq:EXi2_con_s} en \eqref{eq:sigma_hk_paso1} y usando que $C/\langle r^3\rangle = (\rmax - \rmin)^{-1} = \E[\hat{h}_k]$, obtenemos:
+\begin{equation}
+  \hat{\sigma}_{h_{k}} \simeq \E[\hat{h}_{k}] \sqrt{\frac{s^{3}}{N C \Delta r}\left(1 - \frac{C \Delta r}{s^{3}}\right)}.
+  \label{eq:sigma_hk_exacto_s}
+\end{equation}
+
+Nótese que $p_{N}(s) = \frac{C}{s^{3}}$, por lo que $\frac{C \Delta r}{s^{3}} \approx \int_{B_{k}} p_{N}(r)\dd r = p_{k}$ es precisamente la probabilidad de caer dentro del bin $k$, revelando una estructura binomial:
+\begin{equation}
+  \begin{aligned}
+    \hat{\sigma}_{h_{k}} &\approx \E[\hat{h}_{k}] \sqrt{\frac{1}{N p_{k}}} \sqrt{1 - p_{k}}, \\
+    \hat{\sigma}_{h_{k}} &\approx \frac{\E[\hat{h}_{k}]}{\sqrt{N}} \sqrt{p_{k}^{-1} - 1}.
+  \end{aligned}
+  \label{eq:sigma_hk_binomial}
+\end{equation}
+
+Los casos límite son inmediatamente consistentes: cuando $p_{k} \to 1$, $\frac{\hat{\sigma}_{h_{k}}}{\E[\hat{h}_{k}]} \to 0$ (un único bin concentra toda la masa sin fluctuación relativa), y cuando $p_{k} \to 0$, $\frac{\hat{\sigma}_{h_{k}}}{\E[\hat{h}_{k}]} \to \infty$ (en particular en los bines de radios grandes donde $p_N(r) \propto r^{-3}$ es pequeña, la dispersión relativa crece como $r_k^{3/2}/\sqrt{N}$). La Figura~\ref{fig:hist_phi_radio} ilustra este fenómeno en la corrida polidispersa de producción (\texttt{clase\_02\_ensamblaje\_continuo.py}, $\Ragg=40\,\mu\mathrm{m}$, $\alpha=3$, $r \in [0.4, 1.6]\,\mu\mathrm{m}$, $\phiobj=0.35$, semilla 42): la contribución volumétrica por bin fluctúa alrededor del nivel plano teórico $\phiobj/M = 0.01750$ con amplitud creciente hacia los radios mayores, precisamente porque $p_k \propto r_k^{-3}$ decrece.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.78\textwidth]{hist_phi_vs_radio.png}
+  \caption{Dato numérico del repositorio (\texttt{clase\_02\_ensamblaje\_continuo.py}, $\Ragg=40\,\mu\mathrm{m}$, $\alpha=3$, $[\rmin,\rmax]=[0.4,1.6]\,\mu\mathrm{m}$, $\csig=1.25$, semilla~42): contribución de cada uno de los $M=20$ bines lineales de radio a $\phisim = 0.3500$ frente a la referencia uniforme $\phiobj/M = 0.01750$. El aumento de fluctuación en los bines derechos refleja el factor $p_k^{-1/2} \propto r_k^{3/2}$ de la Ec.~\eqref{eq:sigma_hk_binomial}.}
+  \label{fig:hist_phi_radio}
+\end{figure}
+
+\section{Propagación de errores globales en función de $N$: $V_{\mathrm{tot}}$, $\phisim$ y $\phi(r)$}
+\label{sec:propagacion_errores_globales}
+
+Extenderemos ahora el análisis de varianza de la sección anterior desde un bin aislado hacia las magnitudes macroscópicas del agregado.
+
+\subsection{Varianza y error relativo del volumen sólido total $V_{\mathrm{tot}}$}
+\label{subsec:var_Vtot}
+
+Considérese una muestra de $N$ granos independientes e idénticamente distribuidos $r_i \sim p_N(r)$. El volumen sólido total es la suma aleatoria
+\begin{equation}
+  V_{\mathrm{tot}} = \sum_{i=1}^{N} v_i, \qquad v_i = \frac{4}{3}\pi r_i^{3}.
+\end{equation}
+Por linealidad de la esperanza e independencia de los sumandos:
+\begin{align}
+  \E[V_{\mathrm{tot}}] &= N\,\frac{4}{3}\pi\langle r^{3} \rangle, \\
+  \Var(V_{\mathrm{tot}}) &= N\,\Var(v_i) = N\left(\frac{4}{3}\pi\right)^{2}\left(\langle r^{6} \rangle - \langle r^{3} \rangle^{2}\right).
+\end{align}
+En consecuencia, el error relativo (coeficiente de variación) del volumen sólido total sigue la ley exacta:
+\begin{equation}
+  \frac{\sigma_{V_{\mathrm{tot}}}}{\E[V_{\mathrm{tot}}]}
+  = \frac{\sqrt{\Var(V_{\mathrm{tot}})}}{\E[V_{\mathrm{tot}}]}
+  = \frac{1}{\sqrt{N}}\sqrt{\frac{\langle r^{6} \rangle}{\langle r^{3} \rangle^{2}} - 1}.
+  \label{eq:err_rel_Vtot}
+\end{equation}
+
+\begin{proposicion}[Dependencia explícita con $\lambda$ para $\alpha = 3$]
+\label{prop:var_Vtot_lambda}
+Para la ley de Pareto truncada con $\alpha = 3$ y razón de escalas $\lambda = \rmax/\rmin > 1$, el sexto momento y el error relativo de $V_{\mathrm{tot}}$ admiten las formas cerradas exactas:
+\begin{align}
+  \langle r^{6} \rangle &= \frac{\rmin^{6}\,\lambda^{2}(\lambda^{2} + 1)}{2}, \label{eq:r6_lambda}\\
+  \frac{\langle r^{6} \rangle}{\langle r^{3} \rangle^{2}} &= \frac{(\lambda^{2} + 1)(\lambda + 1)^{2}}{8\lambda^{2}}, \label{eq:ratio_r6_r3sq}\\
+  \frac{\sigma_{V_{\mathrm{tot}}}}{\E[V_{\mathrm{tot}}]}
+    &= \frac{1}{\sqrt{N}}\sqrt{\frac{(\lambda^{2} + 1)(\lambda + 1)^{2}}{8\lambda^{2}} - 1}.
+  \label{eq:err_rel_Vtot_lambda}
+\end{align}
+\end{proposicion}
+
+\begin{proof}
+De la Ec.~\eqref{eq:norm_pareto} con $\alpha = 3$, la constante de normalización es $C = \frac{2\rmax^{2}\rmin^{2}}{\rmax^{2}-\rmin^{2}} = \frac{2\rmin^{2}\lambda^{2}}{\lambda^{2}-1}$. Aplicando~\eqref{eq:momento_general} con $k = 6$:
+\begin{equation*}
+  \langle r^{6} \rangle = \frac{C}{4}\left(\rmax^{4} - \rmin^{4}\right)
+  = \frac{2\rmin^{2}\lambda^{2}}{4(\lambda^{2}-1)}\,\rmin^{4}(\lambda^{2}-1)(\lambda^{2}+1)
+  = \frac{\rmin^{6}\lambda^{2}(\lambda^{2}+1)}{2}.
+\end{equation*}
+Dividiendo por el cuadrado de~\eqref{eq:r3_lambda}, $\langle r^3\rangle^2 = \frac{4\rmin^6 \lambda^4}{(1+\lambda)^2}$, se cancela $\rmin^6$ y se obtiene~\eqref{eq:ratio_r6_r3sq}, y al sustituir en~\eqref{eq:err_rel_Vtot} resulta~\eqref{eq:err_rel_Vtot_lambda}.
+\end{proof}
+
+Los regímenes extremos de la Ec.~\eqref{eq:err_rel_Vtot_lambda} iluminan el costo estadístico de la polidispersidad:
+\begin{itemize}
+  \item \textbf{Límite monodisperso ($\lambda \to 1^+$)}: $\frac{(\lambda^2+1)(\lambda+1)^2}{8\lambda^2} \to 1$, de modo que $\sigma_{V_{\mathrm{tot}}}/\E[V_{\mathrm{tot}}] \to 0$ (volumen determinista).
+  \item \textbf{Polidispersidad amplia ($\lambda \gg 1$)}: $\frac{(\lambda^2+1)(\lambda+1)^2}{8\lambda^2} = \frac{\lambda^2}{8} + \mathcal{O}(\lambda)$, por lo que
+  \begin{equation}
+    \frac{\sigma_{V_{\mathrm{tot}}}}{\E[V_{\mathrm{tot}}]} \sim \frac{\lambda}{2\sqrt{2N}}.
+    \label{eq:asint_Vtot}
+  \end{equation}
+  Duplicar la razón de tamaños $\lambda$ cuadruplica el número de partículas $N$ necesario para mantener la misma precisión estadística en el volumen.
+  \item \textbf{Evaluación en el régimen de producción ($\lambda = 4$, $[\rmin,\rmax]=[0.4,1.6]\,\mu\mathrm{m}$)}:
+  \begin{equation*}
+    \frac{\langle r^{6}\rangle}{\langle r^{3}\rangle^{2}} = \frac{17 \times 25}{128} = \frac{425}{128} \approx 3.3203
+    \;\Longrightarrow\;
+    \frac{\sigma_{V_{\mathrm{tot}}}}{\E[V_{\mathrm{tot}}]} \approx \frac{1.5233}{\sqrt{N}}.
+  \end{equation*}
+  Con $N = 54\,687$ (corrida periódica A2 en \texttt{data/processed/benchmark\_periodico.json}), la incertidumbre relativa a $N$ fijo es $\approx 0.65\,\%$ ($\Delta\phi \approx 0.0023$ sobre $\phiobj = 0.35$).
+\end{itemize}
+
+\subsection{Implicancias sobre $\phisim$ y sobre perfiles radiales $\phi(r)$}
+\label{subsec:err_phisim_phir}
+
+\paragraph{Muestreo a $N$ fijo frente a corte por presupuesto de volumen.}
+Si se genera una muestra de tamaño fijo $N = \operatorname{round}(N_{\mathrm{esp}})$, entonces $\phisim = V_{\mathrm{tot}}/V_{\mathrm{agg}}$ hereda exactamente la incertidumbre relativa~\eqref{eq:err_rel_Vtot_lambda}: $\sigma_{\phisim}/\phiobj = \sigma_{V_{\mathrm{tot}}}/\E[V_{\mathrm{tot}}]$. En cambio, en el ensamblaje esférico de \texttt{clase\_02\_ensamblaje\_continuo.py} (\texttt{muestrear\_radios\_powerlaw}) se sobremuestrea una secuencia de radios, se calcula el volumen acumulado y se corta en el primer índice $N^*$ tal que $\sum_{i=1}^{N^*} v_i \ge \phiobj V_{\mathrm{agg}}$ mediante búsqueda binaria $O(\log N)$. Este criterio de parada convierte la fluctuación de volumen en fluctuación del conteo $N^*$ y acota el error en $\phisim$ determinísticamente por el volumen de un único grano máximo:
+\begin{equation}
+  0 \le \phisim - \phiobj < \frac{\frac{4}{3}\pi\rmax^{3}}{V_{\mathrm{agg}}} = \left(\frac{\rmax}{\Ragg}\right)^{3}.
+  \label{eq:cota_phisim_corte}
+\end{equation}
+Para $\rmax = 1.6\,\mu\mathrm{m}$ y $\Ragg = 40\,\mu\mathrm{m}$, la cota~\eqref{eq:cota_phisim_corte} es $(1.6/40)^3 = 6.4\times 10^{-5}$ ($0.018\,\%$ relativo sobre $\phiobj = 0.35$), explicando el ajuste casi exacto $\phisim = 0.3500$ observado en la Figura~\ref{fig:hist_phi_radio}.
+
+\paragraph{Error estadístico en perfiles radiales $\phi(r)$.}
+Al estimar la densidad local en una cáscara esférica $[r - \Delta r/2, r + \Delta r/2]$ de volumen $\Delta V(r) \approx 4\pi r^{2}\Delta r$, el número esperado de granos contenidos en la cáscara es $N_{\mathrm{c}}(r) \approx N_{\mathrm{esp}}\,\frac{\Delta V(r)}{V_{\mathrm{agg}}} = 3 N_{\mathrm{esp}}\,\frac{r^{2}\Delta r}{\Ragg^{3}}$. Aplicando la Ec.~\eqref{eq:err_rel_Vtot_lambda} localmente (bajo la hipótesis de homogeneidad espacial e independencia de tamaños respecto de $r$, válida como referencia de ruido puramente muestral):
+\begin{equation}
+  \frac{\sigma_{\phi(r)}}{\phi_0} \approx \frac{1}{\sqrt{N_{\mathrm{c}}(r)}}\sqrt{\frac{\langle r^{6}\rangle}{\langle r^{3}\rangle^{2}} - 1}
+  \propto \frac{\Ragg^{3/2}}{r\,\sqrt{3 N_{\mathrm{esp}}\,\Delta r}}.
+  \label{eq:err_perfil_radial}
+\end{equation}
+La divergencia geométrica $\sigma_{\phi(r)} \propto r^{-1}$ explica por qué los perfiles radiales de una sola realización exhiben oscilaciones intensas cerca del origen ($r \lesssim 3\text{--}5\,\mu\mathrm{m}$) incluso cuando el agregado es estadísticamente homogéneo, y justifica el uso de ventanas de derivación físicas $\Delta r = 2\rmax$ y ajustes acumulativos globales $M(V)$ analizados en el Capítulo~\ref{ch:fronteras}.

@@ -1,0 +1,228 @@
+\chapter{Campo continuo de densidad: dependencia de $\sigma$, $\csig$ y compromisos físicos y computacionales}
+\label{ch:campo_densidad}
+
+Para construir agregados cohesivos espacialmente homogéneos sin derivar en estructuras fractales tipo difusión--agregación (DLCA), la regla rectora del algoritmo consiste en adherir cada nuevo grano en la vecindad del grano existente situado en la región más vacía (Millán et al., 2025). La manera en que se define y evalúa esa ``densidad local'' constituye la decisión de diseño más sensible del motor: determina simultáneamente la morfología física del empaquetamiento (mezcla inter-especies frente a segregación) y más del $80\,\%$ del tiempo total de cómputo.
+
+\section{Conteo discreto en esfera de corte frente a \emph{splatting} gaussiano}
+\label{sec:conteo_vs_splatting}
+
+En la formulación original de AGGENT (Millán et al., 2025; Ringl \& Urbassek, 2013), la densidad local en torno a un grano $i$ se evalúa mediante un conteo discreto dentro de una esfera de corte de radio $R_c = c\,R_g$ ($c = 5$ en Millán et al., 2025):
+\begin{equation}
+  \phi_l(i) = \frac{\sum_{j \in \mathcal{N}_{R_c}(i)} v_j}{\frac{4}{3}\pi R_c^{3}}.
+  \label{eq:conteo_discreto}
+\end{equation}
+Este estimador presenta dos limitaciones severas al escalar a $N \sim 10^{5}\text{--}10^{6}$ granos y al pasar a sistemas polidispersos: (i) cada inserción exige actualizar $\phi_l$ para todos los vecinos dentro de $R_c$, introduciendo saltos discontinuos cuando un centro cruza la frontera de la esfera; y (ii) un radio de corte $R_c$ fijo carece de escala natural cuando conviven granos cuyos volúmenes difieren en factores de $64$ o más.
+
+En \textbf{ARGENTINE+} se sustituye la función escalón de~\eqref{eq:conteo_discreto} por un \textbf{campo continuo de densidad} $F(\vect{x})$ definido sobre una grilla cúbica regular 3D de paso $h$ ($n_{\mathrm{vox}}^{3}$ vóxeles). Cada grano $i$ de centro $\vect{x}_i$, radio $r_i$ y volumen $v_i = \frac{4}{3}\pi r_i^{3}$ inyecta su masa en el campo mediante un kernel gaussiano isotrópico de ancho $\sigma_i$, truncado a distancia $r_{\mathrm{cut},i} = 3\sigma_i$ (\emph{splatting}):
+\begin{equation}
+  F(\vect{x}) = \sum_{i=1}^{N} F_i(\vect{x}),
+  \qquad
+  F_i(\vect{x}) = C(3\sigma)\,v_i\,(2\pi\sigma_i^{2})^{-3/2}
+                  \exp\!\left(-\frac{\|\vect{x}-\vect{x}_i\|^{2}}{2\sigma_i^{2}}\right)
+                  \ind{\|\vect{x}-\vect{x}_i\| \le 3\sigma_i}.
+  \label{eq:campo_splat}
+\end{equation}
+Esta representación desacopla las operaciones: insertar un grano actualiza únicamente los vóxeles dentro de su soporte local $3\sigma_i$, mientras que consultar la densidad local de cualquier punto $\vect{x}$ se reduce a una lectura $O(1)$ en la grilla $F[\lfloor x/h\rfloor, \lfloor y/h\rfloor, \lfloor z/h\rfloor]$.
+
+\section{Derivación analítica del factor de renormalización $C(3\sigma)$}
+\label{sec:derivacion_C3sigma}
+
+La truncación del kernel a $r_{\mathrm{cut}} = 3\sigma$ es imprescindible para mantener soporte compacto, pero recorta la cola de la gaussiana tridimensional y subestima sistemáticamente el volumen inyectado si no se renormaliza.
+
+\begin{proposicion}[Factor exacto de renormalización a $3\sigma$]
+\label{prop:renorm_3sigma}
+La fracción de masa contenida dentro de una esfera de radio $3\sigma$ para una gaussiana tridimensional isotrópica normalizada es independiente de $\sigma$ y vale
+\begin{equation}
+  P_3(3) \equiv C(3\sigma)^{-1}
+  = \erf\!\left(\frac{3}{\sqrt{2}}\right) - 3\sqrt{\frac{2}{\pi}}\,e^{-9/2}
+  \approx 0.9707091135,
+  \label{eq:P3_3}
+\end{equation}
+de donde resulta el factor multiplicativo exacto de conservación de volumen:
+\begin{equation}
+  C(3\sigma) = \left[\erf\!\left(\frac{3}{\sqrt{2}}\right) - 3\sqrt{\frac{2}{\pi}}\,e^{-9/2}\right]^{-1}
+             \approx 1.03017473.
+  \label{eq:C3sigma_exacto}
+\end{equation}
+\end{proposicion}
+
+\begin{proof}
+Integrando el kernel normalizado en coordenadas esféricas sobre la bola $r \in [0, 3\sigma]$:
+\begin{equation*}
+  C(3\sigma)^{-1}
+  = 4\pi \int_{0}^{3\sigma} \frac{r^{2}}{(2\pi\sigma^{2})^{3/2}}\,e^{-r^{2}/(2\sigma^{2})}\dd r.
+\end{equation*}
+Introduciendo el cambio de variable adimensional $t = \frac{r}{\sqrt{2}\,\sigma}$ ($\dd r = \sqrt{2}\,\sigma\dd t$, $r^{2} = 2\sigma^{2} t^{2}$, límite superior $t_{\max} = 3/\sqrt{2}$):
+\begin{equation*}
+  C(3\sigma)^{-1}
+  = \frac{4\pi}{(2\pi)^{3/2}\,\sigma^{3}}\,(2\sigma^{2})(\sqrt{2}\,\sigma)\int_{0}^{3/\sqrt{2}} t^{2} e^{-t^{2}}\dd t
+  = \frac{4}{\sqrt{\pi}} \int_{0}^{3/\sqrt{2}} t^{2} e^{-t^{2}}\dd t.
+\end{equation*}
+Integramos por partes con $u = t$ ($\dd u = \dd t$) y $\dd v = t\,e^{-t^{2}}\dd t$ ($v = -\frac{1}{2}e^{-t^{2}}$):
+\begin{align*}
+  \int_{0}^{3/\sqrt{2}} t^{2} e^{-t^{2}}\dd t
+  &= \left[-\frac{t}{2}e^{-t^{2}}\right]_{0}^{3/\sqrt{2}} + \frac{1}{2}\int_{0}^{3/\sqrt{2}} e^{-t^{2}}\dd t \\
+  &= -\frac{3}{2\sqrt{2}}\,e^{-9/2} + \frac{\sqrt{\pi}}{4}\,\erf\!\left(\frac{3}{\sqrt{2}}\right).
+\end{align*}
+Multiplicando por $4/\sqrt{\pi}$ se recupera exactamente~\eqref{eq:P3_3}:
+\begin{equation*}
+  C(3\sigma)^{-1} = \erf\!\left(\frac{3}{\sqrt{2}}\right) - 3\sqrt{\frac{2}{\pi}}\,e^{-9/2}.
+\end{equation*}
+Evaluando numéricamente: $\erf(3/\sqrt{2}) \approx 0.9973002039$ y $3\sqrt{2/\pi}\,e^{-9/2} \approx 0.0265910905$, cuya diferencia es $0.9707091135$ y su inverso es $C(3\sigma) \approx 1.03017473$ (nótese que, a diferencia de 1D donde $3\sigma$ captura el $99.73\,\%$, en 3D el jacobiano radial $r^{2}$ pesa fuertemente las colas y deja fuera un $2.93\,\%$ de la masa si no se aplica $C(3\sigma)$).
+\end{proof}
+
+\paragraph{Verificación numérica de conservación de volumen.}
+Al integrar sobre la grilla discreta, $V_{\mathrm{int}} = h^{3}\sum_{i,j,k} F_{ijk}$, el error residual respecto del volumen geométrico exacto $\sum v_i$ refleja únicamente la discretización de paso $h$: en la prueba monodispersa ($50^{3}$ vóxeles, $h = 0.2\,\mu\mathrm{m}$, $\sigma = R = 0.5\,\mu\mathrm{m}$, \texttt{tests/test\_argentine.py}) el error relativo es $0.145\,\%$; en la corrida bidispersa de producción ($\Ragg = 40\,\mu\mathrm{m}$, $\csig = 1.25$, $h = 0.2004\,\mu\mathrm{m}$, $N = 177\,710$, \texttt{notes/verificacion\_bisdisperso.md}) se mide $V_{\mathrm{int}}/V_{\mathrm{teo}} = 0.9999958$ (error de $4.2\times 10^{-6}$).
+
+\section{Problemas físicos de $\sigma$ global frente al kernel proporcional $\sigma_i = \csig r_i$}
+\label{sec:sigma_global_vs_proporcional}
+
+Considérese un agregado bidisperso o polidisperso donde coexisten granos pequeños ($r_s = 0.4\,\mu\mathrm{m}$) y grandes ($r_\ell = 1.6\,\mu\mathrm{m}$, relación de radios $4:1$ y de volúmenes $64:1$). Si se utiliza un ancho de kernel \textbf{global} fijo $\sigma = \text{cte.}$, la auto-contribución de un grano en su propio centro escala como
+\begin{equation}
+  F_{\mathrm{auto}}^{(i)}(0) = C(3\sigma)\,\frac{\frac{4}{3}\pi r_i^{3}}{(2\pi\sigma^{2})^{3/2}}
+  = C(3\sigma)\,\frac{2}{3\sqrt{2\pi}}\left(\frac{r_i}{\sigma}\right)^{3}.
+  \label{eq:F_auto_general}
+\end{equation}
+Con $\sigma$ global (por ejemplo $\sigma = 0.476\,\mu\mathrm{m}$):
+\begin{enumerate}
+  \item \textbf{Incompatibilidad de escalas}: para un grano grande ($r_\ell/\sigma \approx 3.36$) el kernel es estrecho y produce un pico artificial $F_{\mathrm{auto}}^{(\ell)}(0) \approx 10.4 \gg 1$ (físicamente imposible para una fracción volumétrica), mientras que para un grano chico ($r_s/\sigma \approx 0.84$) el pico es $F_{\mathrm{auto}}^{(s)}(0) \approx 0.16$ (un factor $64$ menor).
+  \item \textbf{Mecanismo de segregación en el \emph{heap}}: cuando la Fase~2 intenta adherir granos chicos sobre el esqueleto de granos grandes, la cola del \emph{Min-Heap} ordena a los padres según su densidad en $F$. Como los centros grandes tienen $F \sim 10$ y cualquier grano chico recién colocado tiene $F \sim 0.16$, el algoritmo evita sistemáticamente a los granos grandes como padres y crece casi exclusivamente en cadenas $s$--$s$ separadas del esqueleto $\ell$--$\ell$.
+\end{enumerate}
+
+\paragraph{Restauración de la invarianza de escala local ($\sigma_i = \csig r_i$).}
+Si se elige $\sigma_i = \csig r_i$ proporcional al radio de cada grano, el cociente $r_i/\sigma_i = \csig^{-1}$ se vuelve independiente de la especie y la auto-contribución en el centro de \emph{cualquier} grano resulta universal:
+\begin{equation}
+  F_{\mathrm{auto}}(0) = C(3\sigma)\,\frac{2}{3\sqrt{2\pi}\,\csig^{3}} \approx \frac{0.2740}{\csig^{3}}.
+  \label{eq:F_auto_invariante}
+\end{equation}
+Además, el truncamiento a $3\sigma_i = 3\csig r_i$ define dos **umbrales geométricos exactos** de visibilidad entre vecinos en contacto (\texttt{notes/barrido\_csigma\_bidisperso.md}):
+\begin{itemize}
+  \item \textbf{Visibilidad entre iguales} ($d_{ii} \approx 2r_i$): un grano $i$ inyecta densidad no nula sobre el centro de un vecino del mismo tamaño si y solo si $3\csig r_i > 2r_i \iff \csig > \frac{2}{3} \approx 0.667$.
+  \item \textbf{Visibilidad de grande sobre chico} ($d_{s\ell} \approx r_\ell + r_s$): el kernel del grano grande alcanza el centro de un grano chico en contacto si y solo si
+  \begin{equation}
+    3\csig r_\ell > r_\ell + r_s \;\Longleftrightarrow\; \csig > \frac{1 + r_s/r_\ell}{3}.
+    \label{eq:umbral_sl}
+  \end{equation}
+  Para $r_\ell/r_s = 4$, este umbral vale $\csig = \frac{5}{12} \approx 0.417$.
+\end{itemize}
+En la ventana intermedia $\frac{5}{12} < \csig < \frac{2}{3}$, los granos grandes ``ven'' a los chicos pero los chicos todavía no se ``ven'' entre sí ($F_{s\to s}(2r_s) = 0$), generando nuevamente una asimetría que dispara la segregación.
+
+\paragraph{Dato numérico del repositorio: control factorial $2\times 2$ ($\sigma$ vs.\ $T$).}
+Para aislar el efecto del suavizado frente a la temperatura de Boltzmann $T$, el script \texttt{tools/control\_sigma\_T.py} (\texttt{notes/verificacion\_bisdisperso.md}, \texttt{notes/reporte\_benchmark\_motor.md}) ejecutó un control $2\times 2$ en régimen bidisperso ($\Ragg = 20.0\,\mu\mathrm{m}$, $r_s = 0.4\,\mu\mathrm{m}$, $r_\ell = 1.6\,\mu\mathrm{m}$, $q = 64$, $\phi_s = \phi_\ell = 0.175$, $N_\ell = 342$, $N_s = 21\,888$, $N = 22\,230$, 1 realización por celda, bulk $r \in [1.0, 16.8]\,\mu\mathrm{m}$). Los resultados de la Tabla~\ref{tab:control_2x2} confirman sin ambigüedad que la topología gruesa (segregación con $3\text{--}7$ pares $s\ell$ y $\langle Z_\ell\rangle \approx 2.0$ frente a recubrimiento con $\sim 8500$ pares $s\ell$ y $\langle Z_\ell\rangle \approx 27$) está gobernada exclusivamente por la transición $\sigma$ global $\to \sigma_i = \csig r_i$.
+
+\begin{table}[htbp]
+\centering
+\caption{Dato numérico del repositorio (\texttt{tools/control\_sigma\_T.py}, $\Ragg = 20\,\mu\mathrm{m}$, $N = 22\,230$, bulk $[1.0, 16.8]\,\mu\mathrm{m}$, 1 semilla por celda): control $2\times 2$ entre suavizado global ($\sigma = 0.476\,\mu\mathrm{m}$) y proporcional ($\sigma_i = 1.5 r_i$) a temperaturas extremas $T$.}
+\label{tab:control_2x2}
+\begin{tabular}{rlcccccc}
+\toprule
+$T$ & Suavizado & $\phi_s$ bulk & $\phi_\ell$ bulk & $\phi_{\mathrm{tot}}$ bulk & Pares $s\ell$ & $\langle Z_\ell \rangle$ \\
+\midrule
+$10^{-4}$ & $\sigma = 0.476\,\mu\mathrm{m}$ (global) & $0.1597$ & $0.2358$ & $0.3955$ & $7$ & $2.015$ \\
+$10^{-4}$ & $\sigma_i = 1.5\,r_i$ & $0.1973$ & $0.1499$ & $0.3472$ & $8433$ & $26.652$ \\
+$10^{5}$  & $\sigma = 0.476\,\mu\mathrm{m}$ (global) & $0.1674$ & $0.2159$ & $0.3834$ & $3$ & $2.003$ \\
+$10^{5}$  & $\sigma_i = 1.5\,r_i$ & $0.1785$ & $0.1921$ & $0.3705$ & $8561$ & $27.026$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Compromiso físico de $\csig$: barrido paramétrico y elección de producción}
+\label{sec:barrido_csigma}
+
+Un valor demasiado pequeño de $\csig$ vuelve el campo $F$ discreto y sub-resuelto en la grilla (la resolución en vóxeles del grano chico es $s_s = \sigma_s/h = 2\csig$, llegando a $s_s = 1.0$ vóxel en $\csig = 0.50$) y desencadena segregación; un valor demasiado grande borra la resolución de poros locales, genera repulsión de largo alcance en la Fase~1 que empuja los granos grandes hacia la frontera del agregado (vaciando el \emph{bulk}) y dispara el costo de cómputo como $\csig^{3}$. Además, para que las colas reales de $3\sigma_{\max}$ no se recorten contra las paredes de la caja contenedora de $F$, el margen de caja debe crecer dinámicamente como $\text{margen} = \max(4.0,\; 3\csig - 1.0)\,\rmax$ (evitando truncamiento para $\csig > 5/3$).
+
+\paragraph{Dato numérico del repositorio: barrido en $\csig \in [0.50, 2.00]$ (\nolinkurl{tools/barrido_csigma.py}).}
+Se ejecutaron 21 corridas independientes ($\Ragg = 30.0\,\mu\mathrm{m}$, $r_s = 0.4\,\mu\mathrm{m}$, $r_\ell = 1.6\,\mu\mathrm{m}$, $q = 64$, $\phiobj = 0.35$, $N = 75\,010$, $T = 10^{-2}$, $h \approx 0.2\,\mu\mathrm{m}$, 3 semillas: $42, 43, 44$; \nolinkurl{notes/barrido_csigma_bidisperso.md}, \nolinkurl{data/processed/barrido_csigma_R30_resumen.csv}). En las 21 corridas se colocó el $100\,\%$ de las partículas y el esqueleto $\ell$--$\ell$ formó siempre una única componente conexa en árbol ($1153$ enlaces para $1154$ granos). La Tabla~\ref{tab:barrido_csigma} y las Figuras~\ref{fig:barrido_phi} y \ref{fig:barrido_Z} resumen los cuatro regímenes físicos hallados:
+\begin{enumerate}
+  \item \textbf{Régimen I ($\csig < 2/3$, ej.\ $0.50$)}: segregación severa núcleo--corteza ($4\pm 3$ pares $s\ell$, $\langle Z_\ell \rangle = 2.00$).
+  \item \textbf{Transición ($\csig = 0.75$)}: distribución $P(Z_\ell)$ marcadamente \textbf{bimodal} (coexistencia de granos grandes descubiertos en $Z_\ell \approx 2$ y recubiertos en $Z_\ell \approx 31$, $\mathrm{std}(Z_\ell) = 13.38$).
+  \item \textbf{Régimen II ($\csig \in [1.00, 1.25]$)}: recubrimiento unimodal estable ($\langle Z_\ell \rangle \approx 28\text{--}29$, alrededor del $44\text{--}46\,\%$ de la cota geométrica superficial $4(r_\ell/r_s)^{2} = 64$), mínima dispersión radial en el \emph{bulk} ($\mathrm{disp}(\phi_{\mathrm{tot}})$ mínimo en $1.00$ y $\mathrm{disp}(\phi_\ell)$ mínimo en $1.25$). Sobre esta base se selecciona \textbf{$\csig = 1.25$} como valor de producción.
+  \item \textbf{Régimen III ($\csig \ge 1.50$)}: sobresuavizado, aumento del pico de pared de grandes ($\max\phi_\ell$ hasta $0.287$), vaciamiento interior ($\bar{\phi}_\ell \to 0.1493$) y crecimiento cúbico del tiempo de ejecución ($50\,\mathrm{s}$ en $\csig = 2.00$).
+\end{enumerate}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\caption{Dato numérico del repositorio (\nolinkurl{data/processed/barrido_csigma_R30_resumen.csv}, $\Ragg=30\,\mu\mathrm{m}$, $N=75\,010$, $T=10^{-2}$, media $\pm$ desv.\ estándar sobre 3 semillas). Bulk medido en $r \in [1.0, \Ragg - 4r_\ell] = [1.0, 23.6]\,\mu\mathrm{m}$.}
+\label{tab:barrido_csigma}
+\begin{tabular}{rccccccr}
+\toprule
+$\csig$ & $\bar{\phi}_s$ (bulk) & $\bar{\phi}_\ell$ (bulk) & $\bar{\phi}_{\mathrm{tot}}$ (bulk) & $\max\phi_\ell$ pared & Pares $s\ell$ & $\langle Z_\ell \rangle$ & $t$ [s] \\
+\midrule
+$0.50$ & $0.1563 \pm 0.0164$ & $0.2315 \pm 0.0173$ & $0.3879 \pm 0.0010$ & $0.192 \pm 0.018$ & $4 \pm 3$ & $2.00 \pm 0.00$ & $13.9$ \\
+$0.75$ & $0.1726 \pm 0.0127$ & $0.1976 \pm 0.0081$ & $0.3702 \pm 0.0047$ & $0.214 \pm 0.013$ & $23\,479 \pm 5254$ & $22.34 \pm 4.55$ & $13.3$ \\
+$1.00$ & $0.1766 \pm 0.0030$ & $0.1892 \pm 0.0030$ & $0.3659 \pm 0.0003$ & $0.219 \pm 0.006$ & $31\,432 \pm 48$ & $29.24 \pm 0.04$ & $14.7$ \\
+$1.25$ & $0.1892 \pm 0.0017$ & $0.1735 \pm 0.0013$ & $0.3627 \pm 0.0008$ & $0.244 \pm 0.003$ & $30\,164 \pm 75$ & $28.14 \pm 0.07$ & $18.8$ \\
+$1.50$ & $0.1925 \pm 0.0009$ & $0.1657 \pm 0.0009$ & $0.3582 \pm 0.0004$ & $0.255 \pm 0.006$ & $29\,615 \pm 111$ & $27.66 \pm 0.10$ & $25.7$ \\
+$1.75$ & $0.1946 \pm 0.0009$ & $0.1563 \pm 0.0011$ & $0.3509 \pm 0.0003$ & $0.274 \pm 0.003$ & $29\,233 \pm 146$ & $27.33 \pm 0.13$ & $38.3$ \\
+$2.00$ & $0.1946 \pm 0.0004$ & $0.1493 \pm 0.0005$ & $0.3440 \pm 0.0002$ & $0.287 \pm 0.003$ & $28\,910 \pm 135$ & $27.05 \pm 0.12$ & $50.0$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\textwidth]{barrido_csigma_phi.png}
+  \caption{Dato numérico del repositorio (\texttt{tools/barrido\_csigma.py}, $\Ragg=30\,\mu\mathrm{m}$, $T=10^{-2}$, 3 semillas): dispersión radial en el \emph{bulk}, reparto exacto $\phi_s/\phi_\ell$, pico de pared de grandes y perfiles radiales medios en función de $\csig$.}
+  \label{fig:barrido_phi}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\textwidth]{barrido_csigma_pares_Z.png}
+  \caption{Dato numérico del repositorio (\texttt{tools/barrido\_csigma.py}, $\Ragg=30\,\mu\mathrm{m}$, 3 semillas): transición de pares $s\ell$ y distribución $P(Z_\ell)$, evidenciando el régimen segregado ($\csig=0.50$), la bimodalidad transicional ($\csig=0.75$) y la meseta unimodal ($\csig \ge 1.00$).}
+  \label{fig:barrido_Z}
+\end{figure}
+
+\section{Costo computacional de $\csig$ y $h$: ley lineal del \emph{splatting}}
+\label{sec:costo_splatting}
+
+Al insertar la partícula $i$ con radio de corte $r_{\mathrm{cut},i} = 3\csig r_i$ sobre una grilla de paso $h$, el algoritmo recorre una caja envolvente cúbica (\emph{bounding box}) de semiancho entero $R_{\mathrm{vox},i} = \lceil 3\csig r_i / h \rceil$ en cada eje. El número total predicho de iteraciones del bucle triple a lo largo de toda la generación es exactamente
+\begin{equation}
+  I_{\mathrm{pred}} = \sum_{i=1}^{N} \left(2\left\lceil \frac{3\csig r_i}{h} \right\rceil + 1\right)^{3}
+  \approx 216\,N\,\left(\frac{\csig}{h}\right)^{3}\langle r^{3}\rangle
+  \qquad \left(\text{para }\frac{3\csig r_i}{h} \gg 1\right).
+  \label{eq:I_pred}
+\end{equation}
+Dentro de cada iteración de la caja cúbica de lado $2 r_{\mathrm{cut},i}$ se evalúa la distancia al cuadrado $r^{2}$ y solo se acumula el kernel gaussiano si el centro del vóxel cae dentro de la esfera inscrita de radio $r_{\mathrm{cut},i}$. En el límite continuo, la razón entre el volumen útil de la esfera y el volumen barrido de la caja cúbica es
+\begin{equation}
+  \frac{V_{\mathrm{esf}}}{V_{\mathrm{cubo}}} = \frac{\frac{4}{3}\pi r_{\mathrm{cut}}^{3}}{(2 r_{\mathrm{cut}})^{3}} = \frac{\pi}{6} \approx 0.5236,
+\end{equation}
+de modo que una fracción geométrica fija
+\begin{equation}
+  f_{\mathrm{desp}} = 1 - \frac{\pi}{6} \approx 0.4764 \quad (47.6\,\%)
+  \label{eq:fraccion_desperdiciada}
+\end{equation}
+de todas las iteraciones de la \emph{bounding box} corresponde a vóxeles en las esquinas que se descartan inmediatamente tras calcular $r^{2} > r_{\mathrm{cut}}^{2}$.
+
+\paragraph{Dato numérico del repositorio: validación de la ley $t_{\mathrm{splat}} = k\,I_{\mathrm{pred}}$.}
+En el motor periódico polidisperso de producción (bloque A2 de \texttt{data/processed/hipotesis\_splat.json} y \texttt{ablacion\_nvoxels.json}: $\Lbox = 64.48\,\mu\mathrm{m}$, $N = 54\,687$, $\alpha = 3$, $r \in [0.4, 1.6]\,\mu\mathrm{m}$, $\csig = 1.25$, $n_{\mathrm{vox}} = 322$, $h = 0.20025\,\mu\mathrm{m}$, semilla $1234$, 1 hilo Numba):
+\begin{itemize}
+  \item \textbf{Desglose del tiempo de reloj} (3 repeticiones): $t_{\mathrm{total}} = 21.261 \pm 0.057\,\mathrm{s}$, de los cuales el \emph{splatting} consume $t_{\mathrm{splat}} = 17.346 \pm 0.019\,\mathrm{s}$ (\textbf{$81.59\,\%$} del tiempo total), el \emph{proposer} $3.102 \pm 0.016\,\mathrm{s}$ ($14.59\,\%$) y el resto (heap, $d_0$, control) apenas $0.813 \pm 0.022\,\mathrm{s}$ ($3.82\,\%$).
+  \item \textbf{Ablación de $n_{\mathrm{vox}} \in \{60, 100, 160, 240, 322\}$} (rango de $76.01\times$ en $I_{\mathrm{pred}}$): el ajuste lineal por el origen $t_{\mathrm{splat}} = k\,I_{\mathrm{pred}}$ arroja
+  \begin{equation}
+    k = 12.1429\,\mathrm{ns/iter}, \qquad R^{2} = 0.999918,
+    \label{eq:ley_splat_empirica}
+  \end{equation}
+  confirmando la proporcionalidad cúbica con $\csig/h$ de~\eqref{eq:I_pred}. La Tabla~\ref{tab:ablacion_nvox} muestra el detalle; el ligero aumento del costo por iteración en $n_{\mathrm{vox}} = 60$ ($15.84\,\mathrm{ns/iter}$ frente a $12.12\,\mathrm{ns/iter}$ en $322$) es consistente con una sobrecarga fija por llamada Python$\to$Numba de $\approx 1.2\,\mu\mathrm{s/grano}$ (\texttt{notes/reporte\_benchmark\_motor.md}).
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{Dato numérico del repositorio (\texttt{data/processed/ablacion\_nvoxels.json}, $\Lbox = 64.48\,\mu\mathrm{m}$, $N = 54\,687$, $\csig = 1.25$, semilla 1234): verificación de la ley $t_{\mathrm{splat}} = k\,I_{\mathrm{pred}}$.}
+\label{tab:ablacion_nvox}
+\begin{tabular}{rrrrrrr}
+\toprule
+$n_{\mathrm{vox}}$ & $h$ [$\mu\mathrm{m}$] & $I_{\mathrm{pred}}$ & $t_{\mathrm{splat}}$ [s] & $t_{\mathrm{prop}}$ [s] & $t_{\mathrm{total}}$ [s] & $t_{\mathrm{splat}}/I_{\mathrm{pred}}$ [ns/iter] \\
+\midrule
+$60$  & $1.0747$ & $1.856\times 10^{7}$ & $0.2941$ & $2.6774$ & $3.5952$ & $15.84$ \\
+$100$ & $0.6448$ & $6.176\times 10^{7}$ & $0.8145$ & $2.7838$ & $4.2722$ & $13.19$ \\
+$160$ & $0.4030$ & $2.067\times 10^{8}$ & $2.5719$ & $2.8677$ & $6.1383$ & $12.44$ \\
+$240$ & $0.2687$ & $6.208\times 10^{8}$ & $7.5859$ & $2.9612$ & $11.2812$ & $12.22$ \\
+$322$ & $0.2002$ & $1.411\times 10^{9}$ & $17.0985$ & $3.0827$ & $20.9692$ & $12.12$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Este diagnóstico fija con claridad el compromiso físico--computacional: reducir $h$ a la mitad o duplicar $\csig$ multiplica el costo del \emph{splatting} por un factor $\approx 8$. En la práctica, fijar $h = 0.5\,\rmin$ y $\csig = 1.25$ satisface holgadamente la resolución mínima de la especie menor ($s_s = 2.50$ vóxeles) sin entrar en el régimen cúbico costoso y sobresuavizado ($\csig \ge 1.50$).

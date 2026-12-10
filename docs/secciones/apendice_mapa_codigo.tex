@@ -1,0 +1,34 @@
+\chapter{Correspondencia con módulos y datos del repositorio}
+\label{app:mapa_codigo}
+
+Este apéndice enlaza de manera sucinta los modelos teóricos y datos numéricos presentados en los Capítulos~\ref{ch:contacto}--\ref{ch:contactos} con los archivos reproducibles del repositorio \texttt{ARGENTINE-plus}.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Mapa de correspondencia entre capítulos, código fuente y datos verificados.}
+\label{tab:mapa_codigo}
+\begin{tabular}{cp{4.9cm}p{9.2cm}}
+\toprule
+Cap. & Archivo / módulo & Función principal y datos asociados \\
+\midrule
+1 & \nolinkurl{argentine.py}, \nolinkurl{generador.py} & \nolinkurl{calcular_propiedades_efectivas}, \nolinkurl{distancia_equilibrio}, \nolinkurl{_d0_jit} ($k=3$ JKR, $k=9$ DMT). \\
+1 & \nolinkurl{tools/referencia_jkr_mpmath.py} & Referencia en 128 bits (\texttt{mp.dps = 36}) para sílice. \\
+1--2 & \nolinkurl{tools/verificacion_jkr_brilliantov.py} & Equilibrio 128 bits en pares asimétricos, integración EDO JKR--Brilliantov y tablas de truncamiento (\nolinkurl{data/processed/verificacion_jkr_brilliantov.json}). \\
+3 & \nolinkurl{clase_02_ensamblaje_continuo.py} & \nolinkurl{powerlaw_CDF_inv}, \nolinkurl{powerlaw_moment}, \nolinkurl{muestrear_radios_powerlaw} (corte $O(\log N)$). \\
+3 & \nolinkurl{graficos_poli.py} & \nolinkurl{histograma_phi_por_radio} (\nolinkurl{hist_phi_vs_radio.png}). \\
+4 & \nolinkurl{generador.py} & \nolinkurl{_splat_particle_jit} ($\sigma_i = \csig r_i$, \nolinkurl{NORM_3SIGMA} $= 1.03017473$, \texttt{peso} $\in \{+1,-1\}$). \\
+4 & \nolinkurl{tools/barrido_csigma.py} & Barrido 21 corridas $\csig \in [0.5, 2.0]$ (\nolinkurl{barrido_csigma_R30_resumen.csv}). \\
+4 & \nolinkurl{tools/hipotesis_splat.py}, \nolinkurl{tools/ablacion_nvoxels.py} & Desglose wall-time ($81.6\,\%$ \emph{splat}) y ley lineal $k=12.14\,\mathrm{ns/iter}$ (\nolinkurl{hipotesis_splat.json}, \nolinkurl{ablacion_nvoxels.json}). \\
+4--5 & \nolinkurl{tools/control_sigma_T.py} & Control factorial $2\times 2$ ($\sigma$ global vs.\ $\sigma_i$, $T=10^{-4}$ vs.\ $10^{5}$). \\
+5 & \nolinkurl{generador.py}, \nolinkurl{generador_periodico.py} & \nolinkurl{_proponer_candidata_confinada_jit}, \nolinkurl{_proponer_candidata_periodic_jit} (Arquímedes/Marsaglia y ruleta de Boltzmann). \\
+6 & \nolinkurl{argentine.py}, \nolinkurl{generador.py} & \nolinkurl{LinkedCellGrid}, \nolinkurl{_check_overlap_jit}, \nolinkurl{_heap_push_jit}, \nolinkurl{_heap_pop_jit}, \nolinkurl{_reconstruir_heap_jit}. \\
+6 & \nolinkurl{tools/verificar_validez_motores.py} & Auditoría del bug de envoltura periódica (\nolinkurl{validez_motores.json}). \\
+6 & \nolinkurl{tools/analisis_argentine.py} & Micro-benchmark \nolinkurl{coord_to_cell} y escalamiento hasta $N=5\times 10^{6}$ (\nolinkurl{analisis_argentine.json}). \\
+7 & \nolinkurl{generador.py}, \nolinkurl{clase_02_ensamblaje_continuo.py} & \nolinkurl{generar_ghost_grains_esfera} (Fibonacci), \emph{ghosts} dinámicos y \nolinkurl{pos_aleatoria} ($r = r_0 u^{1/3}$). \\
+7 & \nolinkurl{grafico_phi.py}, \nolinkurl{graficos_poli.py} & \nolinkurl{_acumulada_geometrica_jit} (lente esférica exacta), \nolinkurl{diagnostico_acumulativo} y ajuste lineal de \emph{bulk}. \\
+8 & \nolinkurl{grafico_phi.py}, \nolinkurl{graficos_poli.py} & \nolinkurl{analisis_coordinacion}, \nolinkurl{analisis_coordinacion_poli} (\texttt{cKDTree}) y \nolinkurl{conectividad_esqueleto_grande}. \\
+\bottomrule
+\end{tabular}
+\end{table}

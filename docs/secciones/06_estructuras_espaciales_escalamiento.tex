@@ -1,0 +1,139 @@
+\chapter{Estructuras de datos, complejidad algorítmica y modelo de escalamiento temporal}
+\label{ch:estructuras_escalamiento}
+
+Generar agregados de $N = 10^{5}\text{--}5\times 10^{6}$ partículas en tiempos del orden de segundos exige que tanto la detección espacial de colisiones como la selección del grano padre operen sin degradación cuadrática $O(N^{2})$. En este capítulo se formalizan las dos estructuras de datos críticas del motor (grilla de celdas enlazadas y \emph{Lazy Min-Heap} binario plano), se demuestra la corrección matemática del algoritmo perezoso, se analiza el defecto de envoltura periódica detectado en el motor histórico, se examina la sensibilidad al orden de inserción y se desarrolla el modelo empírico de escalamiento temporal $t(N)$.
+
+\section{Grilla de celdas enlazadas (\emph{linked-cell list}) y condición periódica}
+\label{sec:linked_cell}
+
+Para evitar comparar cada candidata contra las $N$ partículas existentes (costo acumulado $\Theta(N^{2})$), el dominio cúbico $[0, L_x]\times[0, L_y]\times[0, L_z]$ se particiona en $n_x \times n_y \times n_z$ celdas cúbicas de arista efectiva $d_\alpha = L_\alpha / n_\alpha$ con $n_\alpha = \lfloor L_\alpha / L_{\mathrm{cell}} \rfloor$, imponiendo la condición geométrica suficiente
+\begin{equation}
+  \min(d_x, d_y, d_z) \ge 2\rmax.
+  \label{eq:cond_celda}
+\end{equation}
+Bajo~\eqref{eq:cond_celda}, ningún par de partículas cuyos centros disten en más de una celda puede solaparse; basta inspeccionar la celda de la candidata $(i_x, i_y, i_z)$ y sus $26$ vecinas inmediatas ($\Delta i_\alpha \in \{-1, 0, 1\}$, $3^{3} = 27$ celdas). Si la fracción volumétrica global está acotada ($\phi \le \phi_{\mathrm{rcp}} \approx 0.64$), el número medio de granos por celda es constante $O(1)$ respecto de $N$, y tanto la inserción como el chequeo de colisiones tienen costo temporal $O(1)$.
+
+En lugar de listas dinámicas anidadas (incompatibles con compilación JIT eficiente y perjudiciales para la localidad de caché), la estructura se representa mediante dos arreglos planos contiguos de enteros de 32 bits:
+\begin{itemize}
+  \item \texttt{head}$[c]$ (tamaño $n_x n_y n_z$, inicializado en $-1$): índice de la última partícula insertada en la celda linealizada $c = i_x + n_x(i_y + n_y i_z)$.
+  \item \texttt{next\_particle}$[p]$ (tamaño $N_{\max}$, inicializado en $-1$): índice de la partícula predecesora dentro de la misma celda.
+\end{itemize}
+Insertar la partícula $p$ en la celda $c$ se reduce a dos asignaciones $O(1)$ en orden LIFO: $\texttt{next\_particle}[p] \leftarrow \texttt{head}[c]$ y $\texttt{head}[c] \leftarrow p$.
+
+\paragraph{Convención de imagen mínima y el defecto histórico de envoltura periódica.}
+En condiciones periódicas de contorno (PBC), los índices de celda se envuelven con $c'_\alpha = (i_\alpha + \Delta i_\alpha)\bmod n_\alpha$ y cada componente de desplazamiento $\Delta x_\alpha = x_{\mathrm{cand},\alpha} - x_{j,\alpha}$ se reduce a $[-L_\alpha/2, L_\alpha/2]$ restando o sumando $L_\alpha$ si $|\Delta x_\alpha| > L_\alpha/2$.
+
+Para que esta convención sea coherente con la grilla de celdas, \textbf{toda posición propuesta debe envolverse estrictamente en $[0, L_\alpha)$} mediante $x_{\mathrm{cand},\alpha} \leftarrow x_{\mathrm{cand},\alpha} \bmod L_\alpha$ antes de chequear colisiones e insertar. La auditoría de validez física del repositorio (\nolinkurl{tools/verificar_validez_motores.py}, \nolinkurl{data/processed/validez_motores.json}, \nolinkurl{notes/reporte_benchmark_motor.md}) descubrió que la versión histórica del motor monodisperso omitía esa envoltura en el \emph{proposer}: al salir un grano fuera de $[0, \Lbox)$, la función de mapeo $\min(\lfloor x/d\rfloor, n_\alpha - 1)$ clampeaba las coordenadas positivas en la última celda y, para coordenadas negativas, la indexación negativa de Numba corrompía celdas arbitrarias, volviendo invisibles a los vecinos reales.
+
+\paragraph{Dato numérico del repositorio (\nolinkurl{data/processed/validez_motores.json}, semilla 1234).}
+La Tabla~\ref{tab:validez_motores} contrasta el motor histórico defectuoso frente al motor periódico corregido (\nolinkurl{generador_periodico.py}): en los bloques B ($N=50\,000$, $\Lbox=55.26\,\mu\mathrm{m}$, mono) y A1 ($N=54\,687$, $\Lbox=56.94\,\mu\mathrm{m}$, mono), entre el $88.08\,\%$ y el $90.30\,\%$ de los granos del motor histórico quedaron fuera de $[0, \Lbox)$ (extensión espacial $> 2.1\,\Lbox$), acumulando $465$ y $1162$ pares con solapamientos graves de hasta $0.872\,\mu\mathrm{m}$. En el motor actual corregido (B actual mono y A2 polidisperso), $0\,\%$ de granos salen de la caja y se registran exactamente $0$ pares solapados (penetración máxima $\le 8\times 10^{-15}\,\mu\mathrm{m}$, puro redondeo de máquina). Esta constatación invalida toda comparación directa de tiempos brutos contra el ejecutable histórico sin corregir.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\caption{Dato numérico del repositorio (\nolinkurl{data/processed/validez_motores.json} y \nolinkurl{benchmark_periodico.json}, semilla 1234, $n_{\mathrm{intentos}}=16$): impacto físico del defecto de envoltura periódica.}
+\label{tab:validez_motores}
+\begin{tabular}{lccccc}
+\toprule
+Corrida / motor & $t$ medio [s] & Fuera $[0,\Lbox)$ & $d_{\min}$ per.\ [$\mu\mathrm{m}$] & Pares solap. & Penetr.\ máx.\ [$\mu\mathrm{m}$] \\
+\midrule
+B histórico (mono, $50\mathrm{k}$) & $1.208 \pm 0.012$ & $88.08\,\%$ & $0.1088$ & $465$ & $0.8723$ \\
+B actual (mono, $50\mathrm{k}$) & $1.295 \pm 0.016$ & $0.00\,\%$ & $0.999847$ & $0$ & $7.11\times 10^{-15}$ \\
+A1 histórico (mono, $54.7\mathrm{k}$) & $1.385 \pm 0.004$ & $90.30\,\%$ & $0.1509$ & $1162$ & $0.8489$ \\
+A2 actual (poli, $54.7\mathrm{k}$) & $21.44 \pm 0.39$ & $0.00\,\%$ & $0.8090$ & $0$ & $7.99\times 10^{-15}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Demostración de corrección del \emph{Lazy Min-Heap} binario plano}
+\label{sec:lazy_min_heap}
+
+Seleccionar el grano padre de mínima densidad local mediante búsqueda lineal (\texttt{argmin}) sobre los granos activos cuesta $O(N)$ por inserción y degrada el generador completo a $O(N^{2})$. Un \textbf{min-heap binario plano} almacenado implícitamente en dos arreglos paralelos (\texttt{heap\_dens} en \texttt{float64} y \texttt{heap\_idxs} en \texttt{int32}, donde los hijos del nodo $i$ ocupan $2i+1$ y $2i+2$, y el padre $\lfloor(i-1)/2\rfloor$) reduce tanto la inserción (\emph{sift-up}) como la extracción de la raíz (\emph{sift-down}) a $O(\log H)$, con $H$ el tamaño actual del heap.
+
+Sin embargo, cada \emph{splatting} modifica el campo $F$ en cientos de vóxeles vecinos, invalidando las claves guardadas de muchos padres ya presentes en el heap. Actualizar esas claves en el lugar exigiría tablas de punteros inversos y múltiples operaciones \emph{increase-key}. La estrategia \textbf{perezosa (\emph{lazy})} prescinde de actualizar claves en el lugar y basa su validez exacta en una propiedad física del campo $F$:
+
+\begin{teorema}[Corrección exacta del \emph{Lazy Min-Heap} bajo campo monótono]
+\label{teo:lazy_heap}
+Sea $F^{(t)}(\vect{x})$ el campo de densidad en el paso $t$ del crecimiento, construido mediante suma de núcleos estrictamente no negativos ($F_i(\vect{x}) \ge 0$), de modo que para toda posición fija $\vect{x}$ se verifica la monotonicidad no decreciente
+\begin{equation}
+  F^{(t_1)}(\vect{x}) \le F^{(t_2)}(\vect{x}) \qquad \forall\, t_1 \le t_2.
+  \label{eq:monotonicidad_F}
+\end{equation}
+Sea $\mathcal{H}$ un min-heap cuyos nodos almacenan pares $(\rho_{\mathrm{guard}}, p)$ insertados en instantes $t_p \le t$, de modo que toda clave guardada constituye una cota inferior de la densidad real actual $\rho_{\mathrm{real}}(p) \equiv F^{(t)}(\vect{x}_p)$:
+\begin{equation}
+  \rho_{\mathrm{guard}}(p) \le \rho_{\mathrm{real}}(p) \qquad \forall\, (\rho_{\mathrm{guard}}, p) \in \mathcal{H}.
+  \label{eq:invariante_cota_inferior}
+\end{equation}
+Si al extraer la raíz $(\rho_{\mathrm{guard}}^{*}, p^{*})$ de $\mathcal{H}$ se verifica $\rho_{\mathrm{real}}(p^{*}) = \rho_{\mathrm{guard}}^{*}$ (numéricamente $|\rho_{\mathrm{real}}(p^{*}) - \rho_{\mathrm{guard}}^{*}| \le \tau$, con $\tau = 10^{-8}$), entonces $p^{*}$ es el mínimo global exacto de $\rho_{\mathrm{real}}$ sobre todos los padres presentes en $\mathcal{H}$. En caso contrario ($\rho_{\mathrm{real}}(p^{*}) > \rho_{\mathrm{guard}}^{*}$), reinsertar $(\rho_{\mathrm{real}}(p^{*}), p^{*})$ preserva~\eqref{eq:invariante_cota_inferior}.
+\end{teorema}
+
+\begin{proof}
+Por la propiedad de orden del min-heap, la raíz extraída satisface $\rho_{\mathrm{guard}}^{*} \le \rho_{\mathrm{guard}}(q)$ para todo elemento $(\rho_{\mathrm{guard}}(q), q) \in \mathcal{H}$. Combinando esta desigualdad con el invariante~\eqref{eq:invariante_cota_inferior} y la condición de vigencia $\rho_{\mathrm{real}}(p^{*}) = \rho_{\mathrm{guard}}^{*}$:
+\begin{equation}
+  \rho_{\mathrm{real}}(p^{*}) = \rho_{\mathrm{guard}}^{*} \le \rho_{\mathrm{guard}}(q) \le \rho_{\mathrm{real}}(q)
+  \qquad \forall\, q \in \mathcal{H}.
+  \label{eq:prueba_lazy}
+\end{equation}
+Luego ningún otro padre $q \in \mathcal{H}$ puede poseer una densidad real estrictamente menor que $p^{*}$. Si la clave estaba desactualizada, por~\eqref{eq:monotonicidad_F} solo puede haberse incrementado ($\rho_{\mathrm{real}}(p^{*}) > \rho_{\mathrm{guard}}^{*}$); reencolar $(\rho_{\mathrm{real}}(p^{*}), p^{*})$ restaura la igualdad en el instante $t$ y mantiene~\eqref{eq:invariante_cota_inferior} para pasos futuros.
+\end{proof}
+
+\paragraph{Complejidad amortizada, lógica de \emph{reseed} y orden de inserción.}
+En la práctica, cada grano recién adherido modifica solo una vecindad acotada $3\sigma_i$, de modo que el número promedio de re-inserciones perezosas por grano colocado es pequeño y el costo amortizado de selección del padre se mantiene en $O(\log N)$ (en el bloque A2 de \texttt{hipotesis\_splat.json}, las $54\,687$ partículas requirieron $58\,388$ llamadas al \emph{proposer}: solo $1.068$ intentos de padre por partícula). Cuando un padre agota sus $K$ intentos sin encontrar hueco libre, no se reinserta; si el heap llegara a vaciarse (por ejemplo al cambiar de fase de granos grandes a pequeños, o al reducirse el radio de la candidata en polidisperso continuo), la rutina \texttt{\_reconstruir\_heap\_jit} realiza un \emph{reseed} en $O(N\log N)$ reincorporando todos los granos existentes con su densidad vigente, deteniéndose únicamente si una pasada completa sobre toda la población no logra ubicar el grano (evitando bucles infinitos).
+
+Desde el punto de vista geométrico y algorítmico, el \textbf{orden de inserción} de los radios muestreados $r_1, \dots, r_N$ interactúa fuertemente con el \emph{reseed}:
+\begin{itemize}
+  \item \textbf{Orden decreciente (\emph{largest-first})}: los granos mayores construyen primero el esqueleto macroscópico con grandes cavidades abiertas, y los granos progresivamente menores rellenan los intersticios y recubren el esqueleto. Empíricamente produce $0$ rechazos y $O(1)$ intentos de padre por grano en todas las corridas de producción (Tablas~\ref{tab:barrido_csigma}, \ref{tab:validez_motores} y \ref{tab:ablacion_nvox}).
+  \item \textbf{Orden creciente (\emph{smallest-first}) y orden aleatorio} (\emph{análisis teórico; sin corrida guardada en \texttt{data/processed/}}): insertar primero granos diminutos produce una espuma densa de poros de escala $\sim r_{\min}$ donde los granos grandes tardíos no caben en ningún intersticio interior y quedan confinados a la periferia o rechazados tras vaciar repetidamente el heap; el orden aleatorio intercala granos grandes en un medio parcialmente ocupado, disparando reconstrucciones repetidas del heap (\emph{reseed}) y una explosión combinatoria de reintentos $O(N)$ por grano rechazado.
+\end{itemize}
+
+\section{Modelo de escalamiento temporal $t(N)$ y jerarquía de cómputo}
+\label{sec:modelo_escalamiento}
+
+La arquitectura separa la capa de coordinación en Python de la capa de ejecución intensiva compilada a código máquina mediante Numba (\texttt{@njit}), eliminando la sobrecarga por escalar del intérprete y de creación de sub-arreglos temporales. El micro-benchmark de \texttt{coord\_to\_cell} (\texttt{data/processed/analisis\_argentine.json}, $N = 10^{6}$, 3 repeticiones; Figura~\ref{fig:bench_coord}) confirma una aceleración de $151\times$ del bucle JIT escalar ($6.41 \pm 0.48\,\mathrm{ms}$) frente al bucle Python$\to$JIT ($968.7 \pm 3.6\,\mathrm{ms}$), $18.9\times$ frente al JIT con temporales \texttt{Array[3]} ($120.9 \pm 1.2\,\mathrm{ms}$) y $4.65\times$ frente a NumPy vectorial puro ($29.8 \pm 2.2\,\mathrm{ms}$).
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.76\textwidth]{benchmark_coord_to_cell.png}
+  \caption{Dato numérico del repositorio (\texttt{tools/analisis\_argentine.py}, \texttt{data/processed/analisis\_argentine.json}): micro-benchmark log--log de asignación de celda \texttt{coord\_to\_cell} para $N \in [10, 10^{6}]$, demostrando la superioridad del bucle JIT escalar sin alocaciones temporales.}
+  \label{fig:bench_coord}
+\end{figure}
+
+Para el generador completo con \emph{Lazy Min-Heap}, el costo total teórico combina tres términos: (i) una inicialización basal independiente de $N$ (asignación de buffers y despacho de llamada) $\beta_0$, (ii) el costo lineal $O(N)$ del \emph{splatting} y del chequeo en 27 celdas (de prefactor elevado $c_{\mathrm{splat}}$), y (iii) el costo $O(N\ln N)$ de las operaciones del heap (de prefactor mucho menor $c_{\mathrm{heap}}$):
+\begin{equation}
+  t_{\mathrm{teo}}(N) = \beta_0 + c_{\mathrm{splat}}\,N + c_{\mathrm{heap}}\,N\ln N.
+  \label{eq:t_teo_competencia}
+\end{equation}
+Para diagnosticar empíricamente cuán cerca se encuentra el motor del régimen asintótico dominante $N\ln N$, se introduce el modelo paramétrico efectivo
+\begin{equation}
+  t(N) = \beta_0 + C\,(N\ln N)^{m},
+  \label{eq:modelo_tN}
+\end{equation}
+que se linealiza en espacio logarítmico constreñido (fijando $\beta_0$ y excluyendo $N=1$ por la singularidad $\ln 1 = 0$ así como cualquier punto con $t \le \beta_0$):
+\begin{equation}
+  \log_{10}\!\bigl(t(N) - \beta_0\bigr) = \log_{10} C + m\,\log_{10}(N\ln N).
+  \label{eq:ajuste_log_constrenido}
+\end{equation}
+
+\paragraph{Dato numérico del repositorio (\nolinkurl{tools/analisis_argentine.py}, \nolinkurl{data/processed/analisis_argentine.json}).}
+Se evaluó \nolinkurl{generar_agregado_monodisperso_lazy_heap_jit} a densidad numérica constante ($\Lbox = \max(15(N/1000)^{1/3}, 10.0)\,\mu\mathrm{m}$, $r = 0.5\,\mu\mathrm{m}$, $\sigma = 0.5\,\mu\mathrm{m}$, $n_{\mathrm{intentos}} = 16$, $n_{\mathrm{vox}} = 60$ para $N \ge 100$ y $30$ para $N < 100$, invocando \texttt{gc.collect()} antes de cada repetición para aislar pausas del \emph{Garbage Collector} de Python), desde $N=1$ hasta corridas aisladas de gran escala en $N = 10^{6}$ ($12.43\,\mathrm{s}$) y $N = 5\times 10^{6}$ ($74.56\,\mathrm{s}$, $\sim 1\,\mathrm{GB}$ de RAM). Fijando el tiempo basal heredado $\beta_0 = 1.584387\times 10^{-4}\,\mathrm{s}$ (supuesto operacional, no constante física; excluye $N=1$ y $N=2$, quedando $14$ puntos efectivos):
+\begin{align}
+  \text{Ajuste libre:}\quad & m_{\mathrm{libre}} = 0.8606, & C_{\mathrm{libre}} &= 1.216\times 10^{-5}\,\mathrm{s}, \nonumber\\
+  \text{Ajuste estricto ($m=1$):}\quad & m = 1, & C_{m=1} &= 4.984\times 10^{-6}\,\mathrm{s}.
+  \label{eq:resultados_escalamiento}
+\end{align}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.80\textwidth]{benchmark_escalabilidad.png}
+  \caption{Dato numérico del repositorio (\texttt{tools/analisis\_argentine.py}, \texttt{data/processed/analisis\_argentine.json}): tiempo de ejecución del motor \emph{Lazy Min-Heap} desde $N=1$ hasta $N=5\times 10^{6}$ partículas con densidad numérica constante, comparando el ajuste libre ($m = 0.861$) y el ajuste estricto $O(N\ln N)$ ($m = 1$).}
+  \label{fig:bench_escalabilidad}
+\end{figure}
+
+\paragraph{Interpretación física y de arquitectura de $m \approx 0.86 < 1$.}
+El exponente efectivo $m \approx 0.86$ inferior a la unidad (Figura~\ref{fig:bench_escalabilidad}) tiene una explicación directa a partir de~\eqref{eq:t_teo_competencia}:
+\begin{enumerate}
+  \item \textbf{Competencia $O(N)$ vs.\ $O(N\ln N)$}: como el \emph{splatting} y la verificación en 27 celdas tienen un prefactor $c_{\mathrm{splat}}$ mucho mayor que $c_{\mathrm{heap}}$, el término lineal $O(N)$ domina durante varias décadas de $N$. Dado que $N \propto (N\ln N)^{m_{\mathrm{ef}}}$ con pendiente local $\frac{\dd\ln N}{\dd\ln(N\ln N)} = \frac{\ln N}{1 + \ln N} \in [0.80, 0.94]$ para $N \in [10^{2}, 5\times 10^{6}]$, un proceso mayoritariamente lineal exhibe de forma natural un exponente efectivo $m \approx 0.85\text{--}0.90$ al ajustarlo contra $N\ln N$.
+  \item \textbf{Efectos de resolución y jerarquía de caché}: al mantener $n_{\mathrm{vox}} = 60$ fijo mientras $\Lbox \propto N^{1/3}$ crece en el benchmark monodisperso, el paso de vóxel $h = \Lbox/60$ aumenta con $N$, reduciendo el número de vóxeles tocados por \emph{splat} en $N$ grandes; en sentido opuesto, al superar la capacidad de las cachés L2/L3 (en $N = 10^{6}\text{--}5\times 10^{6}$, donde los arreglos de posiciones y heap exceden decenas de megabytes), los fallos de caché (\emph{cache misses}) aumentan ligeramente la pendiente local entre $10^{6}$ ($12.43\,\mathrm{s}$) y $5\times 10^{6}$ ($74.56\,\mathrm{s}$, razón $6.00\times$ para $5\times$ en $N$).
+\end{enumerate}
+Por ello, el ajuste estricto $m=1$ debe leerse como cota asintótica de referencia y no como prueba de que el heap domine el tiempo de reloj en el rango medido.

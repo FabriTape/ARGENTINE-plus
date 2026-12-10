@@ -1,0 +1,237 @@
+\chapter{Relajación viscoelástica JKR--Brilliantov y sensibilidad al truncamiento}
+\label{ch:viscoelastica}
+
+El Capítulo~\ref{ch:contacto} estableció que el solapamiento de equilibrio de dos esferas de sílice de $R = 0.5\,\mu\mathrm{m}$ es apenas $\delta_0 \approx 0.1527\,\mathrm{nm}$ sobre una separación $d_0 \approx 0.999847\,\mu\mathrm{m}$. Surge entonces una pregunta operativa fundamental: \emph{¿cuántos dígitos decimales de $d_0$ son necesarios al escribir los archivos de coordenadas para un simulador DEM (como LAMMPS) antes de que el error de truncamiento inyecte energía cinética artificial capaz de calentar, perturbar o fragmentar el agregado?} Para responderla cuantitativamente se formula y analiza la dinámica viscoelástica acoplada del contacto adhesivo JKR--Brilliantov.
+
+\section{Formulación acoplada del contacto adhesivo viscoelástico}
+\label{sec:formulacion_jkr_brilliantov}
+
+Considérese un dímero aislado de dos esferas idénticas de radio $R$ y masa $m_g = \frac{4}{3}\pi R^3\rho$, cuyo movimiento relativo normal a lo largo de la línea de centros queda descrito por la coordenada de solapamiento $\delta(t) = 2R - \|\vect{r}_1(t) - \vect{r}_2(t)\|$ y la masa reducida
+\begin{equation}
+  m^* = \frac{m_1 m_2}{m_1 + m_2} = \frac{m_g}{2}.
+  \label{eq:masa_reducida}
+\end{equation}
+En el modelo JKR, la relación entre el solapamiento $\delta$ y el radio de la zona elástica de contacto $a$, junto con la fuerza elástica adhesiva no lineal $F_{\mathrm{el}}(a)$, vienen dadas por las Ecs.~\eqref{eq:delta_a_jkr} y \eqref{eq:F_jkr}:
+\begin{align}
+  \delta(a) &= \frac{a^2}{R^*} - \sqrt{\frac{4\pi\gamma a}{E^*}}, \label{eq:visco_delta_a}\\
+  F_{\mathrm{el}}(a) &= \frac{4 E^* a^3}{3 R^*} - 4\sqrt{\pi\gamma E^* a^3}. \label{eq:visco_Fel}
+\end{align}
+La disipación viscoelástica normal de Brilliantov et al.\ (1996) establece que, para materiales viscoelásticos lineales, la fuerza disipativa es proporcional a la derivada temporal de la fuerza hertziana, $F_{\mathrm{dis}} = A\,\frac{\dd F_{\mathrm{Hertz}}}{\dd t} \propto A E^* \sqrt{R^*\delta}\,\dot{\delta} = A E^* a\,\dot{\delta}$, donde $A$ es la constante disipativa del material ($A = 0.5\times 10^{-9}\,\mathrm{s}$ para sílice en la Tabla~2 de Millán et al., 2025). En el contacto adhesivo, donde el área de contacto $a(\delta)$ ya no satisface $a = \sqrt{R^*\delta}$ sino la relación implícita~\eqref{eq:visco_delta_a}, el amortiguamiento efectivo depende linealmente del radio instantáneo de contacto $a$:
+\begin{equation}
+  F_{\mathrm{dis}}(a, \dot{\delta}) = \eta_n(a)\,\dot{\delta},
+  \qquad
+  \eta_n(a) = \eta_0\,\frac{a}{a_0},
+  \label{eq:eta_brilliantov}
+\end{equation}
+donde $a_0 = (9\pi\gamma {R^*}^2/E^*)^{1/3}$ es el radio de contacto en equilibrio y $\eta_0$ es el coeficiente de amortiguamiento evaluado en $a = a_0$. En consecuencia, la ecuación diferencial ordinaria (EDO) no lineal que rige la relajación normal del contacto es
+\begin{equation}
+  m^* \ddot{\delta} + \eta_n\bigl(a(\delta)\bigr)\,\dot{\delta} + F_{\mathrm{el}}\bigl(a(\delta)\bigr) = 0,
+  \label{eq:edo_jkr_brilliantov}
+\end{equation}
+con condiciones iniciales $\delta(0) = 2R - d_{0,\mathrm{trunc}}$ y $\dot{\delta}(0) = 0$.
+
+\section{Rigidez tangencial en equilibrio y parametrización de $\eta_0$}
+\label{sec:rigidez_tangencial}
+
+Para caracterizar pequeñas oscilaciones alrededor del mínimo de equilibrio $\delta = \delta_0$ ($a = a_0$) y fijar la escala de amortiguamiento $\eta_0$, calculamos la rigidez tangencial efectiva $K = \left.\frac{\dd F_{\mathrm{el}}}{\dd\delta}\right|_{\delta_0}$ aplicando la regla de la cadena a través del parámetro $a$:
+\begin{equation}
+  K = \left.\frac{\dd F_{\mathrm{el}}/\dd a}{\dd\delta/\dd a}\right|_{a = a_0}.
+  \label{eq:def_K}
+\end{equation}
+Derivando las Ecs.~\eqref{eq:visco_Fel} y \eqref{eq:visco_delta_a} respecto de $a$:
+\begin{align}
+  \frac{\dd F_{\mathrm{el}}}{\dd a} &= \frac{4 E^* a^2}{R^*} - 6\sqrt{\pi\gamma E^* a}, \label{eq:dF_da}\\
+  \frac{\dd\delta}{\dd a} &= \frac{2a}{R^*} - \sqrt{\frac{\pi\gamma}{E^* a}}. \label{eq:ddelta_da}
+\end{align}
+De la condición de equilibrio~\eqref{eq:deriv_a0} se cumple $\sqrt{\pi\gamma/E^*} = a_0^{3/2}/(3R^*)$, y por tanto $\sqrt{\pi\gamma E^*} = E^* a_0^{3/2}/(3R^*)$. Evaluando \eqref{eq:dF_da} y \eqref{eq:ddelta_da} en $a = a_0$:
+\begin{align}
+  \left.\frac{\dd F_{\mathrm{el}}}{\dd a}\right|_{a_0}
+    &= \frac{4 E^* a_0^2}{R^*} - 6\,\frac{E^* a_0^2}{3 R^*} = \frac{2 E^* a_0^2}{R^*}, \nonumber\\
+  \left.\frac{\dd\delta}{\dd a}\right|_{a_0}
+    &= \frac{2 a_0}{R^*} - \frac{a_0}{3 R^*} = \frac{5 a_0}{3 R^*}. \nonumber
+\end{align}
+Dividiendo ambas derivadas se obtiene el resultado exacto:
+\begin{equation}
+  K = \frac{2 E^* a_0^2 / R^*}{5 a_0 / (3 R^*)} = \frac{6}{5}\,E^* a_0.
+  \label{eq:K_exacta}
+\end{equation}
+Nótese que en contacto hertziano puro sin adhesión la rigidez tangencial es $K_{\mathrm{Hertz}} = 2 E^* a$; la adhesión JKR ablanda el contacto alrededor del mínimo exactamente por un factor $3/5$.
+
+Linealizando la Ec.~\eqref{eq:edo_jkr_brilliantov} en $\Delta\delta = \delta - \delta_0$ ($|\Delta\delta| \ll \delta_0$, $a/a_0 \approx 1$), resulta un oscilador armónico amortiguado $m^*\ddot{\Delta\delta} + \eta_0\dot{\Delta\delta} + K\Delta\delta = 0$, cuya frecuencia angular natural $\omega_0$, período $T_0$ y coeficiente de amortiguamiento $\eta_0$ en función de la razón de amortiguamiento adimensional $\zeta$ son:
+\begin{equation}
+  \omega_0 = \sqrt{\frac{K}{m^*}}, \qquad
+  T_0 = \frac{2\pi}{\omega_0}, \qquad
+  \eta_0 = 2\zeta\sqrt{K m^*}.
+  \label{eq:omega0_eta0}
+\end{equation}
+Para vincular $\zeta$ con los parámetros de sílice de la Tabla~2 de Millán et al.\ (2025) (coeficiente de restitución $e = 0.69$), se emplea la relación estándar de amortiguamiento subcrítico:
+\begin{equation}
+  \zeta = \frac{-\ln e}{\sqrt{\pi^2 + (\ln e)^2}} \approx 0.1173.
+  \label{eq:zeta_restitucion}
+\end{equation}
+Para el dímero de sílice de $R = 0.5\,\mu\mathrm{m}$ (\texttt{tools/verificacion\_jkr\_brilliantov.py}):
+\begin{align*}
+  m^* &= 5.7596\times 10^{-16}\,\mathrm{kg}, &
+  K &= 462.87\,\mathrm{N/m}, \\
+  \omega_0 &= 8.9646\times 10^{8}\,\mathrm{rad/s}, &
+  T_0 &= 7.0089\,\mathrm{ns}, &
+  \eta_0 &= 1.2113\times 10^{-7}\,\mathrm{kg/s}.
+\end{align*}
+El período propio de vibración del contacto es del orden de $7\,\mathrm{ns}$, lo que exige pasos temporales de integración DEM del orden de $\Delta t \lesssim 0.1\,\mathrm{ns}$ para resolver las oscilaciones cohesivas.
+
+\section{Adimensionalización, ruptura (\emph{pull-off}) y Newton--Raphson}
+\label{sec:adimensionalizacion_pulloff}
+
+Para invertir numéricamente la relación implícita~\eqref{eq:visco_delta_a} sin pérdidas de precisión por escalas extremas ($\delta \sim 10^{-10}\,\mathrm{m}$, $a \sim 10^{-8}\,\mathrm{m}$), introducimos las variables adimensionales
+\begin{equation}
+  \tilde{\delta} \equiv \frac{\delta}{\delta_0},
+  \qquad
+  u \equiv \sqrt{\frac{a}{a_0}} \ge 0
+  \quad\Longleftrightarrow\quad
+  a = a_0 u^2.
+  \label{eq:vars_adim}
+\end{equation}
+Sustituyendo $a = a_0 u^2$, $\delta_0 = a_0^2/(3R^*)$ y $\sqrt{\pi\gamma a_0/E^*} = a_0^2/(3R^*) = \delta_0$ en la Ec.~\eqref{eq:visco_delta_a}:
+\begin{equation*}
+  \delta(a) = \frac{a_0^2}{R^*} u^4 - 2\left(\frac{a_0^2}{3R^*}\right) u
+            = \delta_0\,(3 u^4 - 2 u),
+\end{equation*}
+de donde resulta la ecuación algebraica cuártica universal (independiente del material y del radio):
+\begin{equation}
+  g(u) \equiv 3 u^4 - 2 u - \tilde{\delta} = 0.
+  \label{eq:cuartica_u}
+\end{equation}
+En el equilibrio estático ($\tilde{\delta} = 1$) se verifica inmediatamente $u = 1$ ($a = a_0$). Asimismo, en contacto geométrico sin solapamiento ($\tilde{\delta} = 0$), la solución positiva es $u = (2/3)^{1/3} \approx 0.8736$, lo que indica que el cuello adhesivo ya existe con radio finito $a(\delta=0) = (2/3)^{2/3}a_0 \approx 0.7631\,a_0$ y fuerza atractiva no nula $F_{\mathrm{el}}(\delta=0) = -\frac{8}{3}\pi\gamma R^* \approx -52.36\,\mathrm{nN}$.
+
+\begin{proposicion}[Punto crítico de ruptura (\emph{pull-off}) en control de desplazamiento]
+\label{prop:pulloff}
+La función $\tilde{\delta}(u) = 3u^4 - 2u$ es estrictamente convexa en $u \ge 0$ y alcanza un mínimo global único en
+\begin{equation}
+  u_{\mathrm{crit}} = \left(\frac{1}{6}\right)^{1/3} \approx 0.550321,
+  \qquad
+  \tilde{\delta}_{\mathrm{crit}} = -\frac{3}{2}\,u_{\mathrm{crit}} = -\frac{3}{2}\left(\frac{1}{6}\right)^{1/3} \approx -0.825482.
+  \label{eq:punto_critico_pulloff}
+\end{equation}
+Para todo $\tilde{\delta} > \tilde{\delta}_{\mathrm{crit}}$, existe una única raíz físicamente estable en la rama $u > u_{\mathrm{crit}}$ (donde $\dd\delta/\dd a > 0$). Si $\tilde{\delta} \le \tilde{\delta}_{\mathrm{crit}}$, no existe solución real de equilibrio y el contacto se rompe de manera irreversible.
+\end{proposicion}
+
+\begin{proof}
+Derivando $\tilde{\delta}(u) = 3u^4 - 2u$ respecto de $u$:
+\begin{equation*}
+  \frac{\dd\tilde{\delta}}{\dd u} = 12 u^3 - 2 = 0
+  \;\Longleftrightarrow\;
+  u_{\mathrm{crit}} = \left(\frac{1}{6}\right)^{1/3},
+  \qquad
+  \frac{\dd^2\tilde{\delta}}{\dd u^2} = 36 u^2 > 0 \quad (\forall u > 0).
+\end{equation*}
+Evaluando en $u_{\mathrm{crit}}$, como $u_{\mathrm{crit}}^3 = 1/6$:
+\begin{equation*}
+  \tilde{\delta}_{\mathrm{crit}} = u_{\mathrm{crit}}(3u_{\mathrm{crit}}^3 - 2)
+  = u_{\mathrm{crit}}\left(\frac{1}{2} - 2\right) = -\frac{3}{2}u_{\mathrm{crit}}.
+\end{equation*}
+Para $u > u_{\mathrm{crit}}$ se cumple $g'(u) = 12 u^3 - 2 > 0$, por lo que $\tilde{\delta}(u)$ es estrictamente creciente y biyectiva sobre $(\tilde{\delta}_{\mathrm{crit}}, +\infty)$. En el extremo de ruptura, el radio de contacto es $a_{\mathrm{crit}} = u_{\mathrm{crit}}^2 a_0 = 6^{-2/3}a_0 \approx 0.3029\,a_0$ y el cuello elástico se estira hasta $\delta_{\mathrm{crit}} = \tilde{\delta}_{\mathrm{crit}}\delta_0 \approx -0.1261\,\mathrm{nm}$ (nótese que el máximo de fuerza atractiva en control de carga, $F_{\mathrm{po}} = -3\pi\gamma R^*$, ocurre antes, en $u_{\mathrm{po}} = 2^{-1/3} \approx 0.7937$, $\tilde{\delta}_{\mathrm{po}} = -\frac{1}{2}2^{-1/3} \approx -0.3969$, donde $\dd F_{\mathrm{el}}/\dd a = 0$).
+\end{proof}
+
+\paragraph{Inversión mediante Newton--Raphson.}
+Dada $\tilde{\delta} > \tilde{\delta}_{\mathrm{crit}}$, la raíz estable $u \in (u_{\mathrm{crit}}, \infty)$ de~\eqref{eq:cuartica_u} se obtiene iterando
+\begin{equation}
+  u_{n+1} = u_n - \frac{3u_n^4 - 2u_n - \tilde{\delta}}{12u_n^3 - 2},
+  \label{eq:newton_raphson}
+\end{equation}
+partiendo de $u_0 = 1$ (o de la solución del paso temporal previo) y aplicando una salvaguarda de bisección $u_{n+1} \leftarrow \frac{1}{2}(u_n + u_{\mathrm{crit}})$ si un paso excediera hacia la rama inestable $u \le u_{\mathrm{crit}}$. Al ser $g$ estrictamente convexa y monótona en $(u_{\mathrm{crit}}, \infty)$, la iteración converge cuadráticamente hasta tolerancia $10^{-14}$ en $3\text{--}6$ iteraciones. Asimismo, la fuerza elástica adimensionalizada toma la forma compacta $F_{\mathrm{el}}(u) = 12\pi\gamma R^*\,(u^6 - u^3)$, lo que revela de inmediato el mínimo de fuerza en $u^3 = 1/2$ ($F_{\mathrm{po}} = -3\pi\gamma R^*$) y el equilibrio en $u = 1$.
+
+\section{Escalas físicas de velocidad de referencia}
+\label{sec:escalas_velocidad}
+
+Para juzgar si una velocidad vibratoria inducida por error numérico es físicamente despreciable o destructiva, la comparamos con dos escalas físicas naturales del polvo de sílice ($R = 0.5\,\mu\mathrm{m}$, $\rho = 2200\,\mathrm{kg/m^3}$, $m^* = 5.7596\times 10^{-16}\,\mathrm{kg}$):
+
+\begin{enumerate}
+  \item \textbf{Velocidad térmica cuadrática media ($v_{\mathrm{th}}$) a $T_{\mathrm{astro}} = 10\,\mathrm{K}$} (condición criogénica típica de nubes moleculares y discos protoplanetarios externos):
+  \begin{equation}
+    v_{\mathrm{th}} = \sqrt{\frac{3 k_B T_{\mathrm{astro}}}{m^*}}
+    = \sqrt{\frac{3\,(1.380649\times 10^{-23}\,\mathrm{J/K})\,(10\,\mathrm{K})}{5.7596\times 10^{-16}\,\mathrm{kg}}}
+    \approx 8.480\times 10^{-4}\,\mathrm{m/s}.
+    \label{eq:v_th}
+  \end{equation}
+  \item \textbf{Velocidad crítica de captura (\emph{sticking velocity}) de Chokshi, Tielens \& Hollenbach (1993)}: mediante el balance entre la energía cinética de impacto $\frac{1}{2}m^* v_{\mathrm{crit}}^2$ y la energía elasto-superficial disipada en el ciclo de histéresis de ruptura del cuello JKR, resulta el escalamiento universal
+  \begin{equation}
+    v_{\mathrm{crit}} = \kappa\,\frac{\gamma^{5/6}}{E^{*1/3} {R^*}^{5/6} \rho^{1/2}},
+    \label{eq:v_crit_chokshi}
+  \end{equation}
+  donde el prefactor original $\kappa = 3.86$ de Chokshi et al.\ (1993) fue corregido posteriormente a $\kappa = 1.07$ por Dominik \& Tielens (1997). Evaluando~\eqref{eq:v_crit_chokshi} para sílice de $R = 0.5\,\mu\mathrm{m}$:
+  \begin{equation}
+    v_{\mathrm{crit}}^{\mathrm{DT97}} \approx 0.1014\,\mathrm{m/s} \quad (\kappa = 1.07),
+    \qquad
+    v_{\mathrm{crit}}^{\mathrm{CTH93}} \approx 0.3657\,\mathrm{m/s} \quad (\kappa = 3.86).
+  \end{equation}
+  Tomamos $v_{\mathrm{crit}} \equiv v_{\mathrm{crit}}^{\mathrm{DT97}} = 0.1014\,\mathrm{m/s}$ como cota conservadora superior: velocidades espurias del orden de $v_{\mathrm{crit}}$ comprometen la estabilidad estructural del contacto (rebote o despegue).
+\end{enumerate}
+
+\section{Propagación del truncamiento decimal de $d_0$ y criterio de precisión}
+\label{sec:truncamiento_d0}
+
+Si las posiciones de un agregado se exportan en micrómetros con $n$ cifras decimales, la distancia de equilibrio sufre una perturbación $\Delta d_0 = d_{0,\mathrm{trunc}} - d_0$, que se traduce de forma exacta en un error inicial del solapamiento $\Delta\delta_0 = \delta(0) - \delta_0 = -\Delta d_0$. En el régimen lineal ($|\Delta\delta_0| \ll \delta_0$), la conservación de energía mecánica para $\zeta = 0$ proporciona una cota analítica directa de la velocidad pico inducida:
+\begin{equation}
+  \frac{1}{2} m^* v_{\mathrm{lin}}^2 = \frac{1}{2} K (\Delta\delta_0)^2
+  \;\Longrightarrow\;
+  v_{\mathrm{lin}} = \omega_0\,|\Delta\delta_0|
+  \approx (8.965\times 10^8\,\mathrm{s}^{-1})\,|\Delta\delta_0|.
+  \label{eq:cota_lineal_v}
+\end{equation}
+Para $\Delta d_0 \sim 10^{-3}\,\mu\mathrm{m} = 1\,\mathrm{nm}$, la Ec.~\eqref{eq:cota_lineal_v} ya predice $v_{\mathrm{lin}} \sim 0.9\,\mathrm{m/s} \gg v_{\mathrm{crit}}$, mientras que en el régimen fuertemente no lineal ($\Delta\delta_0 \gg \delta_0$, sobre-compresión hertziana) la energía potencial escala como $\delta^{5/2}$ y amplifica aún más la eyección.
+
+\paragraph{Datos numéricos reproducibles (\texttt{tools/verificacion\_jkr\_brilliantov.py}).}
+Las Tablas~\ref{tab:trunc_round} y \ref{tab:trunc_floor} reportan la integración numérica directa de la EDO no lineal~\eqref{eq:edo_jkr_brilliantov} durante $5\,T_0$ (\texttt{RK45}, \texttt{rtol}=$10^{-11}$, \texttt{atol}=$10^{-18}$, inversión de~\eqref{eq:cuartica_u} por Newton--Raphson) para el dímero de sílice de $R = 0.5\,\mu\mathrm{m}$, comparando amortiguamiento nulo ($\zeta = 0$) y amortiguamiento compatible con $e = 0.69$ ($\zeta_e = 0.1173$), bajo redondeo estándar y bajo truncamiento por piso (\texttt{floor}).
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{4.5pt}
+\caption{Sensibilidad dinámica al \textbf{redondeo estándar} de $d_0$ (en $\mu\mathrm{m}$) de 1 a 9 decimales para sílice ($R=0.5\,\mu\mathrm{m}$, $d_0 = 0.9998472864\ldots\,\mu\mathrm{m}$, $\zeta_e = 0.1173$). Fuente: \nolinkurl{tools/verificacion_jkr_brilliantov.py}.}
+\label{tab:trunc_round}
+\begin{tabular}{rcccccc}
+\toprule
+Dec. & $d_{0,\mathrm{red}}$ [$\mu\mathrm{m}$] & $\Delta\delta_0/\delta_0$ & $F_{\mathrm{el}}(0)$ [nN] & $v_{\mathrm{pico}}(\zeta_e)$ [m/s] & $v_{\mathrm{pico}}/v_{\mathrm{th}}$ & $v_{\mathrm{pico}}/v_{\mathrm{crit}}$ \\
+\midrule
+1--3 & $1.000000000$ & $-1.000$ & $-52.36$ & $1.059\times 10^{-1}$ & $125$ & $1.04$ \\
+4    & $0.999800000$ & $+3.096\times 10^{-1}$ & $+23.32$ & $3.643\times 10^{-2}$ & $43.0$ & $0.359$ \\
+5    & $0.999850000$ & $-1.777\times 10^{-2}$ & $-1.251$ & $2.046\times 10^{-3}$ & $2.41$ & $2.02\times 10^{-2}$ \\
+6    & $0.999847000$ & $+1.876\times 10^{-3}$ & $+0.1326$ & $2.163\times 10^{-4}$ & $0.255$ & $2.13\times 10^{-3}$ \\
+7    & $0.999847300$ & $-8.883\times 10^{-5}$ & $-6.279\times 10^{-3}$ & $1.024\times 10^{-5}$ & $1.21\times 10^{-2}$ & $1.01\times 10^{-4}$ \\
+8    & $0.999847290$ & $-2.334\times 10^{-5}$ & $-1.650\times 10^{-3}$ & $2.692\times 10^{-6}$ & $3.17\times 10^{-3}$ & $2.66\times 10^{-5}$ \\
+9    & $0.999847286$ & $+2.849\times 10^{-6}$ & $+2.014\times 10^{-4}$ & $3.286\times 10^{-7}$ & $3.87\times 10^{-4}$ & $3.24\times 10^{-6}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{4.5pt}
+\caption{Sensibilidad dinámica al \textbf{truncamiento por piso} (\texttt{floor}) de $d_0$ de 1 a 9 decimales (mismos parámetros que la Tabla~\ref{tab:trunc_round}). El asterisco ($^*$) indica \emph{despegue dinámico}: en el primer rebote el contacto cruza $\delta_{\mathrm{crit}}$ y se fragmenta.}
+\label{tab:trunc_floor}
+\begin{tabular}{rcccccc}
+\toprule
+Dec. & $d_{0,\mathrm{piso}}$ [$\mu\mathrm{m}$] & $\Delta\delta_0/\delta_0$ & $F_{\mathrm{el}}(0)$ [nN] & $v_{\mathrm{pico}}(\zeta_e)$ [m/s] & $v_{\mathrm{pico}}/v_{\mathrm{th}}$ & $v_{\mathrm{pico}}/v_{\mathrm{crit}}$ \\
+\midrule
+1$^*$ & $0.900000000$ & $+653.8$ & $+7.598\times 10^{5}$ & $2.060\times 10^{2}$ & $2.43\times 10^{5}$ & $2032$ \\
+2$^*$ & $0.990000000$ & $+64.48$ & $+2.399\times 10^{4}$ & $1.379\times 10^{1}$ & $1.63\times 10^{4}$ & $136$ \\
+3$^*$ & $0.999000000$ & $+5.548$ & $+7.184\times 10^{2}$ & $7.915\times 10^{-1}$ & $933$ & $7.81$ \\
+4     & $0.999800000$ & $+0.310$ & $+23.32$ & $3.643\times 10^{-2}$ & $43.0$ & $0.359$ \\
+5     & $0.999840000$ & $+4.771\times 10^{-2}$ & $+3.408$ & $5.520\times 10^{-3}$ & $6.51$ & $5.45\times 10^{-2}$ \\
+6     & $0.999847000$ & $+1.876\times 10^{-3}$ & $+0.1326$ & $2.163\times 10^{-4}$ & $0.255$ & $2.13\times 10^{-3}$ \\
+7     & $0.999847200$ & $+5.660\times 10^{-4}$ & $+4.001\times 10^{-2}$ & $6.527\times 10^{-5}$ & $7.70\times 10^{-2}$ & $6.44\times 10^{-4}$ \\
+8     & $0.999847280$ & $+4.214\times 10^{-5}$ & $+2.979\times 10^{-3}$ & $4.859\times 10^{-6}$ & $5.73\times 10^{-3}$ & $4.79\times 10^{-5}$ \\
+9     & $0.999847286$ & $+2.849\times 10^{-6}$ & $+2.014\times 10^{-4}$ & $3.286\times 10^{-7}$ & $3.87\times 10^{-4}$ & $3.24\times 10^{-6}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Criterio de precisión mínima para inicializar DEM/LAMMPS.}
+Los resultados revelan una asimetría drástica y un umbral cuantitativo nítido:
+\begin{itemize}
+  \item \textbf{1 a 3 decimales (catastrófico)}: el redondeo colapsa $d_0$ a tangencia exacta ($1.000\,\mu\mathrm{m}$, $\delta(0)=0$), disparando un \emph{snap-in} atractivo de $-52.36\,\mathrm{nN}$ que induce $v_{\mathrm{pico}} = 0.1059\,\mathrm{m/s} > v_{\mathrm{crit}}$. El truncamiento por piso es aún más destructivo: la sobre-compresión hertziana acumula tanta energía elástica que el rebote supera $\delta_{\mathrm{crit}}$ y provoca \textbf{despegue dinámico} (fragmentación explosiva a $0.79\text{--}206\,\mathrm{m/s}$).
+  \item \textbf{4 a 5 decimales (calentamiento espurio)}: no ocurre ruptura, pero $v_{\mathrm{pico}}$ supera aún entre $2.4$ y $43$ veces la velocidad térmica a $10\,\mathrm{K}$.
+  \item \textbf{6 decimales (umbral mínimo térmico)}: $v_{\mathrm{pico}} = 2.16\times 10^{-4}\,\mathrm{m/s} \approx 0.255\,v_{\mathrm{th}}$ cruza por primera vez debajo de la escala térmica de $10\,\mathrm{K}$.
+  \item \textbf{7 a 9 decimales (régimen quiescente recomendado)}: a partir de 7 decimales ($v_{\mathrm{pico}} \lesssim 10^{-2}\,v_{\mathrm{th}}$ y $\lesssim 10^{-4}\,v_{\mathrm{crit}}$) el error es físicamente imperceptible; dado que las coordenadas absolutas de un agregado de $R_{\mathrm{agg}} \sim 40\,\mu\mathrm{m}$ alcanzan $\mathcal{O}(10^2)\,\mu\mathrm{m}$, exportar archivos de texto con al menos \textbf{9--10 cifras decimales} (o en binario \texttt{float64} completo) garantiza que ningún contacto del agregado introduzca vibraciones artificiales al arrancar LAMMPS.
+\end{itemize}

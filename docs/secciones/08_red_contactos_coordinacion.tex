@@ -1,0 +1,165 @@
+\chapter{Topología de la red de contactos, coordinación $Z$ y control por rodamiento}
+\label{ch:contactos}
+
+La fracción de empaquetamiento $\phi$ por sí sola no determina las propiedades mecánicas, elásticas ni de fractura de un agregado granular: dos muestras con idéntica porosidad pueden exhibir módulos efectivos y resistencias a la compresión drásticamente distintos según la conectividad de su red de contactos. En este capítulo se formaliza el protocolo de detección de contactos en medios polidispersos, se demuestra la restricción topológica $\langle Z \rangle \approx 2.0$ del crecimiento monoparental, se contrasta con los regímenes de la literatura y se deriva la formulación matemática exacta del rodamiento geométrico sobre el grano padre como extensión propuesta para modular el número de coordinación.
+
+\section{Detección de contactos en sistemas polidispersos en dos fases}
+\label{sec:deteccion_contactos}
+
+En un agregado polidisperso con radios $r_i \in [\rmin, \rmax]$, evaluar las distancias entre todos los pares cuesta $O(N^{2})$ (prohibitivo para $N \sim 10^{5}\text{--}10^{6}$). La identificación exacta de la red de contactos se implementa en \textbf{dos fases} (\texttt{analisis\_coordinacion} en \texttt{grafico\_phi.py} y \texttt{analisis\_coordinacion\_poli} en \texttt{graficos\_poli.py}):
+\begin{enumerate}
+  \item \textbf{Filtro grueso espacial ($O(N\log N)$)}: se indexan los centros $\{\vect{r}_i\}_{i=1}^{N}$ en un árbol $k$-d (\texttt{scipy.spatial.cKDTree}) y se consultan todos los pares $(i, j)$ con distancia euclídea inferior al corte conservador
+  \begin{equation}
+    r_{\mathrm{corte}} = 2\rmax + \mathrm{tol},
+    \label{eq:filtro_grueso_kd}
+  \end{equation}
+  garantizando que ningún par en contacto físico (incluso $\rmax$--$\rmax$) quede excluido.
+  \item \textbf{Filtro fino por ventana física JKR}: sobre los pares candidatos devueltos por el árbol se verifica la distancia real $d_{ij} = \|\vect{r}_i - \vect{r}_j\|$ contra los radios individuales $(r_i, r_j)$ y su distancia de equilibrio JKR $d_0(r_i, r_j) = r_i + r_j - \delta_0(r_i, r_j)$:
+  \begin{equation}
+    d_0(r_i, r_j) - \mathrm{tol} \;\le\; d_{ij} \;\le\; r_i + r_j + \mathrm{tol},
+    \label{eq:ventana_jkr}
+  \end{equation}
+  con $\mathrm{tol} = 10^{-4}\,\mu\mathrm{m}$. La cota superior captura todo contacto adherido (ya que $d_0 < r_i + r_j$ por el solapamiento $\delta_0 \sim 1.5\times 10^{-4}\,\mu\mathrm{m}$), mientras que la cota inferior permite auditar simultáneamente la ausencia de penetraciones espurias ($d_{ij} < d_0 - \mathrm{tol}$).
+\end{enumerate}
+A partir de los pares aceptados se construye el grafo no dirigido $G = (V, E)$ (con matriz de adyacencia dispersa \texttt{csr\_matrix} para evaluar componentes conexas) y el grado de cada vértice define el \textbf{número de coordinación} $Z_i$ del grano $i$.
+
+\section{Propiedad topológica del crecimiento monoparental}
+\label{sec:topologia_arbol}
+
+En el esquema actual de \textbf{ARGENTINE+}, cada nueva partícula se adhiere a un único grano padre a distancia $d_0$ exigiendo ausencia de solapamiento duro con todos los demás granos ($d_{ij} \ge r_i + r_j$, tolerancia cero con terceros). Esta regla constructiva impone una restricción topológica exacta:
+
+\begin{proposicion}[Cota topológica en árbol del crecimiento monoparental]
+\label{prop:coordinacion_arbol}
+Todo agregado conexo de $N$ granos construido por adhesión secuencial a un único padre sin formación de contactos accidentales con terceros granos es un \textbf{árbol} (grafo conexo y acíclico) con exactamente $E = N - 1$ aristas. En consecuencia, su número de coordinación medio es exactamente
+\begin{equation}
+  \langle Z \rangle = \frac{1}{N}\sum_{i=1}^{N} Z_i = \frac{2E}{N} = \frac{2(N-1)}{N}
+  \;\xrightarrow{N\to\infty}\; 2.0,
+  \label{eq:Z_arbol}
+\end{equation}
+independientemente de la fracción de empaquetamiento $\phiobj$, del tamaño de la muestra y de la distribución de radios $p_N(r)$.
+\end{proposicion}
+
+\begin{proof}
+Por inducción: para $N = 1$ (semilla) se tiene $E = 0$. Al agregar el grano $k$-ésimo ($k = 2, \dots, N$), se añade $1$ vértice y exactamente $1$ arista hacia su padre, preservando la conexidad y sin cerrar ciclos (un contacto casual con un tercero a distancia exacta $d_{ij} \in [r_i+r_j, r_i+r_j+\mathrm{tol}]$ tiene medida proporcional a $\mathrm{tol}/d_0 \sim 10^{-4}$). Por el lema del apretón de manos (\emph{handshaking lemma}), $\sum_{i=1}^{N} Z_i = 2E = 2(N-1)$, de donde resulta~\eqref{eq:Z_arbol}.
+\end{proof}
+
+\paragraph{Datos numéricos del repositorio y morfología de $P(Z)$.}
+\begin{itemize}
+  \item \textbf{Producción bidispersa} (\texttt{grafico\_phi.py}, $\Ragg = 40\,\mu\mathrm{m}$, $\csig = 1.25$, $T = 10^{-2}$, semilla 42, $N = 177\,710$): se mide $\langle Z \rangle = 2.0003$ y $\sum Z_i = 355\,480$ frente a $2(N-1) = 355\,418$ — únicamente $31$ contactos fortuitos no padre--hijo en todo el agregado ($0.017\,\%$ de las aristas). El esqueleto $\ell$--$\ell$ de $N_\ell = 2734$ granos grandes es un árbol exacto de $1$ componente conexa y $2733$ enlaces ($\langle Z_{\ell\ell} \rangle = 1.9993$), mientras que el recubrimiento por chicos eleva la coordinación de los granos grandes a $\langle Z_\ell \rangle = 28.28$ ($\langle Z_{s\ell} \rangle_\ell = 26.28$) a costa de reducir la de los chicos a $\langle Z_s \rangle = 1.59$ (por conservación global de $\langle Z \rangle \approx 2$).
+  \item \textbf{Producción polidispersa continua} (\texttt{clase\_02\_ensamblaje\_continuo.py}, $\Ragg = 40\,\mu\mathrm{m}$, $\alpha = 3$, $r \in [0.4, 1.6]\,\mu\mathrm{m}$, $\csig = 1.25$, semilla 42; Figura~\ref{fig:hist_Z}): nuevamente $\langle Z \rangle = 2.00$, con $Z = 0$ estrictamente ausente (sin \emph{rattlers} desconectados), pico dominante en $Z = 1$ (hojas terminales del árbol) y un \textbf{hombro secundario en $Z \approx 12\text{--}14$} (cola hasta $Z = 22$) correspondiente a los granos más grandes recubiertos por múltiples vecinos menores.
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.76\textwidth]{histograma_Z.png}
+  \caption{Dato numérico del repositorio (\texttt{clase\_02\_ensamblaje\_continuo.py}, polidisperso continuo $\Ragg=40\,\mu\mathrm{m}$, $\alpha=3$, $r\in[0.4,1.6]\,\mu\mathrm{m}$, $\csig=1.25$, semilla~42): distribución en escala logarítmica del número de coordinación $Z$, verificando $\langle Z \rangle = 2.00$, el máximo en $Z=1$ y el hombro de alta coordinación ($Z\approx 12\text{--}14$) asociado a los granos grandes.}
+  \label{fig:hist_Z}
+\end{figure}
+
+\section{Contraste bibliográfico e implicancia mecánica}
+\label{sec:contraste_bibliografico}
+
+El valor $\langle Z \rangle \approx 2.0$ coincide con el límite experimental y numérico del régimen \textbf{\emph{hit-and-stick}} (deposición balística aleatoria sin reordenamiento):
+\begin{itemize}
+  \item \textbf{Blum \& Schräpler (2004)} midieron experimentalmente aglomerados macroscópicos de esferas de $\mathrm{SiO}_2$ ($1.5\,\mu\mathrm{m}$ de diámetro) formados por deposición balística aleatoria (RBD), hallando una porosidad inicial de $85\,\%$ ($\phi = 0.15$) y un número de coordinación medio $\langle Z \rangle \approx 2.0$. Asimismo, los agregados generados por \textbf{Millán et al.\ (2025)} con AGGENT (Tabla~3 de \texttt{papers/1862.pdf}) exhiben sistemáticamente $\langle C \rangle \in [1.998, 2.004]$ para $\phi \in \{0.15, 0.25, 0.35\}$.
+  \item En contraste, los empaquetamientos cohesivos que experimentan reordenamiento dinámico, gravedad o relajación bajo fuerzas de Van der Waals estudiados mediante DEM por \textbf{Yang, Zou \& Yu (2000)} y \textbf{Dong et al.\ (2006)} presentan números de coordinación mayores, típicamente en el rango $\langle Z \rangle \approx 3.0\text{--}4.5$ para porosidades intermedias ($\phi \approx 0.25\text{--}0.45$).
+\end{itemize}
+Desde la mecánica estructural, el conteo de grados de libertad de Maxwell establece que un empaquetamiento tridimensional de esferas sin fricción requiere $Z_{\mathrm{iso}} = 6$ para ser isostático (y $Z_{\mathrm{iso}} = 4$ con fricción infinita, reduciéndose cuando existen pares de rodamiento y torsión cohesivos como en JKR). Un agregado en árbol con $\langle Z \rangle = 2.0$ es mecánicamente \emph{hipostático} respecto de modos blandos de flexión en cadenas largas: sirve fielmente como condición inicial tipo \emph{hit-and-stick} (o como entrada a una etapa de relajación DEM), pero si se desea controlar $\langle Z \rangle > 2$ directamente en la generación estática es necesario introducir un mecanismo que cierre ciclos locales al adherir cada partícula.
+
+\section{Formulación matemática del rodamiento geométrico sobre el padre}
+\label{sec:rodamiento_geometrico}
+
+\begin{hipotesis}[Extensión teórica propuesta]
+El mecanismo de rodamiento geométrico derivado a continuación constituye una \textbf{formulación matemática propuesta} para elevar controladamente $\langle Z \rangle$ por encima de $2.0$ creando un segundo contacto cohesivo por inserción; todavía \textbf{no} se encuentra implementado en \texttt{generador.py} ni en \texttt{clase\_02\_ensamblaje\_continuo.py}.
+\end{hipotesis}
+
+Supóngase que una partícula candidata de radio $r_{\mathrm{cand}}$ ya fue aceptada sin solapamiento sobre la esfera de equilibrio del padre $P$ en la posición $\vect{r}_{\mathrm{ini}} = \vect{r}_P + d_0\,\hat{u}$, donde $d_0 = d_0(r_P, r_{\mathrm{cand}})$ y $\|\hat{u}\| = 1$. Queremos hacer rodar la candidata manteniendo rígidamente su contacto con el padre ($\|\vect{r} - \vect{r}_P\| = d_0$) en la dirección de ascenso del campo de densidad local $F$ hasta tocar a un segundo grano vecino $k$.
+
+\subsection{Proyección tangencial del gradiente y parametrización del arco}
+
+Sea $\nabla F(\vect{r}_{\mathrm{ini}})$ el gradiente espacial del campo de densidad en la posición inicial de la candidata (evaluado por diferencias centradas sobre la grilla $F$). Su componente normal a la esfera de contacto del padre es $(\nabla F \cdot \hat{u})\,\hat{u}$; restándola se obtiene la proyección tangencial sobre el plano tangente en $\hat{u}$:
+\begin{equation}
+  \nabla_\perp F = \nabla F - (\nabla F \cdot \hat{u})\,\hat{u}.
+  \label{eq:nabla_perp}
+\end{equation}
+Si $\|\nabla_\perp F\| > 0$, la dirección tangente unitaria de máximo crecimiento local de densidad sobre la esfera del padre (orientada hacia los vecinos cercanos para favorecer un segundo contacto) es
+\begin{equation}
+  \hat{t} = \frac{\nabla_\perp F}{\|\nabla_\perp F\|},
+  \qquad
+  \hat{u}\cdot\hat{t} = 0,
+  \qquad
+  \|\hat{u}\| = \|\hat{t}\| = 1.
+  \label{eq:base_rodamiento}
+\end{equation}
+(En caso de degeneración $\|\nabla_\perp F\| = 0$, se elige un vector unitario $\hat{t} \perp \hat{u}$ al azar). El movimiento de rodamiento puro en el plano $\operatorname{span}(\hat{u}, \hat{t})$ describe un círculo máximo parametrizado por el ángulo polar $\theta \in [0, \pi]$ en coordenadas relativas al centro del padre $\vect{r}_P$:
+\begin{equation}
+  \vect{r}(\theta) = d_0\bigl(\cos\theta\,\hat{u} + \sin\theta\,\hat{t}\bigr),
+  \qquad
+  \|\vect{r}(\theta)\| \equiv d_0.
+  \label{eq:arco_rodamiento}
+\end{equation}
+
+\subsection{Reducción algebraica a $A_k\cos\theta + B_k\sin\theta = C_k$ y solución cerrada}
+
+Considérese cualquier grano vecino $k \neq P$ perteneciente a las $27$ celdas vecinas, con posición relativa $\vect{p}_k = \vect{r}_k - \vect{r}_P$ y distancia de contacto JKR objetivo $d_{0,k} = d_0(r_k, r_{\mathrm{cand}})$. Como la candidata inicial no solapa con $k$, se cumple $\|\vect{r}(0) - \vect{p}_k\|^{2} > d_{0,k}^{2}$. El contacto exacto entre la candidata rodante y el vecino $k$ se produce cuando
+\begin{equation}
+  \|\vect{r}(\theta) - \vect{p}_k\|^{2} = d_{0,k}^{2}.
+  \label{eq:cond_contacto_k}
+\end{equation}
+Desarrollando la norma euclídea al cuadrado y utilizando $\|\vect{r}(\theta)\|^{2} = d_0^{2}$:
+\begin{equation*}
+  d_0^{2} + \|\vect{p}_k\|^{2} - 2\,\vect{r}(\theta)\cdot\vect{p}_k = d_{0,k}^{2}
+  \;\Longleftrightarrow\;
+  2 d_0(\vect{p}_k\cdot\hat{u})\cos\theta + 2 d_0(\vect{p}_k\cdot\hat{t})\sin\theta
+  = d_0^{2} + \|\vect{p}_k\|^{2} - d_{0,k}^{2}.
+\end{equation*}
+Definimos los tres coeficientes escalares independientes de $\theta$:
+\begin{equation}
+  A_k \equiv 2 d_0\,(\vect{p}_k\cdot\hat{u}), \qquad
+  B_k \equiv 2 d_0\,(\vect{p}_k\cdot\hat{t}), \qquad
+  C_k \equiv d_0^{2} + \|\vect{p}_k\|^{2} - d_{0,k}^{2},
+  \label{eq:coef_ABC}
+\end{equation}
+con lo que la condición de contacto~\eqref{eq:cond_contacto_k} se reduce a la ecuación trigonométrica lineal:
+\begin{equation}
+  A_k\cos\theta + B_k\sin\theta = C_k.
+  \label{eq:trig_ABC}
+\end{equation}
+
+\begin{proposicion}[Existencia de contacto y selección del ángulo mínimo $\theta_{\min}$]
+\label{prop:sol_rodamiento}
+Sean $R_k = \sqrt{A_k^{2} + B_k^{2}}$ y $\psi_k = \atan(B_k, A_k)$. Entonces:
+\begin{enumerate}
+  \item El círculo de rodamiento~\eqref{eq:arco_rodamiento} intersecta a la esfera de contacto del vecino $k$ si y solo si
+  \begin{equation}
+    R_k > 0 \qquad \text{y} \qquad |C_k| \le R_k.
+    \label{eq:cond_existencia_k}
+  \end{equation}
+  \item Cuando se cumple~\eqref{eq:cond_existencia_k}, las dos raíces en $[0, 2\pi)$ vienen dadas en forma cerrada por
+  \begin{equation}
+    \theta_{k,\pm} = \left(\psi_k \pm \arccos\!\left(\frac{C_k}{R_k}\right)\right) \bmod 2\pi.
+    \label{eq:raices_theta}
+  \end{equation}
+  El primer contacto físico de entrada desde el exterior corresponde al menor ángulo estrictamente positivo $\theta_k^{+} \in (0, \theta_{\max}]$ que satisface la condición de acercamiento $\frac{\dd}{\dd\theta}\|\vect{r}(\theta)-\vect{p}_k\|^{2} < 0 \iff A_k\sin\theta_k^{+} - B_k\cos\theta_k^{+} > 0$.
+  \item Sobre el conjunto $\mathcal{K}$ de todos los vecinos candidatos que satisfacen~\eqref{eq:cond_existencia_k}, el ángulo de primer choque libre de solapamientos con terceros es
+  \begin{equation}
+    \theta_{\min} = \min_{k \in \mathcal{K}} \theta_k^{+}.
+    \label{eq:theta_min}
+  \end{equation}
+\end{enumerate}
+\end{proposicion}
+
+\begin{proof}
+Escribiendo $(A_k, B_k) = R_k(\cos\psi_k, \sin\psi_k)$, la Ec.~\eqref{eq:trig_ABC} equivale a $R_k\cos(\theta - \psi_k) = C_k$. Como $\cos(\cdot) \in [-1, 1]$, existen soluciones reales si y solo si $|C_k| \le R_k$ (para $R_k > 0$), obteniéndose inmediatamente~\eqref{eq:raices_theta}. Derivando $D_k(\theta) \equiv \|\vect{r}(\theta)-\vect{p}_k\|^{2} = d_0^{2}+\|\vect{p}_k\|^{2} - A_k\cos\theta - B_k\sin\theta$ respecto de $\theta$ resulta $D_k'(\theta) = A_k\sin\theta - B_k\cos\theta$, que debe ser negativo en la entrada al contacto. Al ser el arco continuo desde $\theta = 0$ (donde ningún vecino solapa), el primer vecino alcanzado en $\theta_{\min} = \min_{k\in\mathcal{K}}\theta_k^{+}$ garantiza por continuidad que ningún otro vecino fue penetrado en $[0, \theta_{\min})$.
+\end{proof}
+
+\subsection{Restricción de confinamiento esférico durante el rodamiento}
+
+Para que el rodamiento no saque a la partícula fuera del agregado esférico de centro $\vect{c}$ y radio $\Ragg$, debe mantenerse $\|\vect{r}_P + \vect{r}(\theta) - \vect{c}\| \le R_{\mathrm{lim}} \equiv \Ragg - r_{\mathrm{cand}}$ en todo $\theta \in [0, \theta_{\min}]$. Definiendo $\vect{q} = \vect{c} - \vect{r}_P$, la condición de confinamiento adopta exactamente la misma estructura trigonométrica que~\eqref{eq:trig_ABC}:
+\begin{equation}
+  \|\vect{r}(\theta) - \vect{q}\|^{2} \le R_{\mathrm{lim}}^{2}
+  \;\Longleftrightarrow\;
+  A_{\mathrm{b}}\cos\theta + B_{\mathrm{b}}\sin\theta \ge C_{\mathrm{b}},
+  \label{eq:confinamiento_rodamiento}
+\end{equation}
+donde $A_{\mathrm{b}} = 2 d_0(\vect{q}\cdot\hat{u})$, $B_{\mathrm{b}} = 2 d_0(\vect{q}\cdot\hat{t})$ y $C_{\mathrm{b}} = d_0^{2} + \|\vect{q}\|^{2} - R_{\mathrm{lim}}^{2}$. Si el arco alcanza la frontera en un ángulo de salida $\theta_{\mathrm{borde}} < \theta_{\min}$, el rodamiento se descarta o se detiene en $\theta_{\mathrm{borde}}$ (respetando el confinamiento exacto); si $\theta_{\min} \le \theta_{\mathrm{borde}}$ y $\theta_{\min} \le \theta_{\max}$ (un tope angular configurable que controla la fracción de partículas con doble contacto), la candidata se coloca en $\vect{r}_P + \vect{r}(\theta_{\min})$, agregando dos enlaces en lugar de uno y permitiendo sintonizar continuamente $\langle Z \rangle$ desde $2.0$ hasta el rango de empaquetamientos cohesivos relajados ($3.0\text{--}4.0$).

@@ -1,0 +1,266 @@
+\chapter{Mecánica de contacto cohesivo (JKR/DMT) y generalización polidispersa}
+\label{ch:contacto}
+
+La generación estática de un agregado granular cohesivo que sirva como condición inicial físicamente consistente para simulaciones de elementos discretos (DEM, por ejemplo en LAMMPS) exige determinar con exactitud microscópica la distancia de equilibrio $d_0$ entre los centros de dos granos en contacto. Colocar dos esferas en tangencia geométrica exacta ($d = R_1 + R_2$, solapamiento nulo) ignora la deformación elástica espontánea inducida por la adhesión superficial; colocarlas con un solapamiento arbitrario introduce energía potencial elástica espuria. En este capítulo se derivan desde primeros principios las relaciones constitutivas de los modelos JKR y DMT, se demuestra la equivalencia exacta entre sus formulaciones habituales, se corrige la interpretación dimensional de la Ec.~(5) de Millán et al.\ (2025), se contrasta la aritmética manual con una referencia en precisión cuádruple (128 bits) y se factoriza el problema para pares polidispersos arbitrarios.
+
+\section{Escala micrométrica: fuerzas superficiales frente a gravedad}
+\label{sec:escala_micrometrica}
+
+Considérese un par de granos esféricos idénticos de sílice amorfa de radio $R = 0.5\,\mu\mathrm{m} = 5.0\times 10^{-7}\,\mathrm{m}$, con los parámetros de la Tabla~2 de Millán et al.\ (2025): módulo de Young $Y = 70\,\mathrm{GPa}$, coeficiente de Poisson $\nu = 0.17$, energía libre superficial $\gamma = 0.025\,\mathrm{J/m^2}$ y densidad másica $\rho = 2.2\times 10^3\,\mathrm{kg/m^3}$ (nótese que en la Tabla~2 impresa del artículo figura $\mathrm{g/m^3}$ por errata tipográfica; la densidad física de la sílice es $2.2\,\mathrm{g/cm^3} = 2.2\times 10^3\,\mathrm{kg/m^3}$).
+
+El peso gravitacional terrestre de un monómero individual es
+\begin{equation}
+  F_{\mathrm{grav}} = m_g g = \frac{4}{3}\pi R^3 \rho g.
+  \label{eq:f_grav}
+\end{equation}
+En contraste, la fuerza máxima de tracción necesaria para separar dos esferas adheridas en el modelo JKR (\emph{pull-off force}) escala linealmente con el radio reducido $R^* = R/2$ y con la energía superficial $\gamma$:
+\begin{equation}
+  |F_{\mathrm{po}}^{\mathrm{JKR}}| = 3\pi\gamma R^* = \frac{3}{2}\pi\gamma R,
+  \label{eq:f_pulloff_jkr}
+\end{equation}
+mientras que en el límite DMT resulta $|F_{\mathrm{po}}^{\mathrm{DMT}}| = 4\pi\gamma R^* = 2\pi\gamma R$. Definimos el número adimensional de cohesión gravitacional (o número de Bond granular inverso) como el cociente entre adhesión y peso:
+\begin{equation}
+  \Pi_{\mathrm{adh/grav}} \equiv \frac{|F_{\mathrm{po}}^{\mathrm{JKR}}|}{F_{\mathrm{grav}}}
+  = \frac{\frac{3}{2}\pi\gamma R}{\frac{4}{3}\pi R^3 \rho g}
+  = \frac{9\gamma}{8\rho g R^2}.
+  \label{eq:pi_adh_grav}
+\end{equation}
+El escalamiento $\Pi_{\mathrm{adh/grav}} \propto R^{-2}$ explica la separación radical de regímenes físicos entre la materia granular macroscópica (arena milimétrica, $R \sim 10^{-3}\,\mathrm{m}$, donde $\Pi_{\mathrm{adh/grav}} \sim 1$) y el polvo micrométrico o protoplanetario ($R \sim 0.5\,\mu\mathrm{m}$). Sustituyendo los parámetros de sílice con $g = 9.81\,\mathrm{m/s^2}$ (verificado en \texttt{tools/verificacion\_jkr\_brilliantov.py}):
+\begin{align}
+  m_g &= \frac{4}{3}\pi (5.0\times 10^{-7}\,\mathrm{m})^3 (2200\,\mathrm{kg/m^3})
+       \approx 1.1519\times 10^{-15}\,\mathrm{kg}, \nonumber\\
+  F_{\mathrm{grav}} &\approx 1.1300\times 10^{-14}\,\mathrm{N}, \qquad
+  |F_{\mathrm{po}}^{\mathrm{JKR}}| \approx 5.8905\times 10^{-8}\,\mathrm{N}, \nonumber\\
+  \Pi_{\mathrm{adh/grav}} &\approx 5.213\times 10^{6}.
+  \label{eq:eval_adh_grav}
+\end{align}
+A esta escala, la fuerza de adhesión interfacial supera a la gravedad terrestre en más de seis órdenes de magnitud (y en entornos microgravitacionales o discos protoplanetarios la brecha es aún mayor). En consecuencia, la estructura de equilibrio de un agregado micrométrico queda dominada por el balance local entre la repulsión elástica de Hertz y la atracción superficial, habilitando porosidades muy elevadas ($\phi \lesssim 0.40$) y cadenas abiertas mecánicamente estables.
+
+\section{Equilibrio estático y propiedades mecánicas efectivas}
+\label{sec:equilibrio_propiedades}
+
+Considérense dos esferas elásticas isotrópicas de radios $R_1, R_2$, módulos de Young $Y_1, Y_2$ y coeficientes de Poisson $\nu_1, \nu_2$, con centros en $\vect{r}_1$ y $\vect{r}_2$. Definimos el solapamiento normal como
+\begin{equation}
+  \delta = R_1 + R_2 - \|\vect{r}_1 - \vect{r}_2\|.
+  \label{eq:def_overlap}
+\end{equation}
+De acuerdo con la teoría de contacto elástico de Hertz (Pöschel \& Schwager, 2005), el problema de dos esferas deformables es geométrica y mecánicamente equivalente al contacto entre un plano rígido y una única esfera efectiva cuyos parámetros reducidos satisfacen las sumas de curvaturas y de compliancias elásticas:
+\begin{align}
+  \frac{1}{R^*} &= \frac{1}{R_1} + \frac{1}{R_2}
+  \quad\Longrightarrow\quad
+  R^* = \frac{R_1 R_2}{R_1 + R_2}, \label{eq:R_star}\\
+  \frac{1}{E^*} &= \frac{1-\nu_1^2}{Y_1} + \frac{1-\nu_2^2}{Y_2}.
+  \label{eq:E_star_gen}
+\end{align}
+En el caso de granos del mismo material ($Y_1 = Y_2 = Y$, $\nu_1 = \nu_2 = \nu$), la Ec.~\eqref{eq:E_star_gen} se reduce a
+\begin{equation}
+  E^* = \frac{Y}{2(1-\nu^2)}.
+  \label{eq:E_star_hom}
+\end{equation}
+En ausencia de cargas externas aplicadas, la minimización de la energía libre total (suma de la energía elástica almacenada y de la energía interfacial ganada al sustituir dos superficies libres de energía $\gamma$ por un área de contacto $\pi a^2$, con trabajo de adhesión $W = 2\gamma$) conduce a un estado de equilibrio estático no trivial con solapamiento $\delta_0 > 0$ donde la fuerza normal neta se anula:
+\begin{equation}
+  F_{\mathrm{neta}}(\delta_0) = F_{\mathrm{Hertz}}(\delta_0) + F_{\mathrm{adh}}(\delta_0) = 0,
+  \label{eq:equilibrio_estatico}
+\end{equation}
+y la distancia de equilibrio entre centros queda fijada por
+\begin{equation}
+  d_0 = R_1 + R_2 - \delta_0.
+  \label{eq:d0_general}
+\end{equation}
+
+Los dos modelos canónicos de adhesión elástica difieren en el rango espacial atribuido a las fuerzas atractivas de Van der Waals respecto del área elástica de contacto de radio $a$:
+\begin{itemize}
+  \item \textbf{Modelo JKR (Johnson, Kendall \& Roberts, 1971)}: las fuerzas atractivas son de alcance nulo fuera del círculo de contacto y actúan únicamente en su interior, deformando el perfil del cuello de contacto. La fuerza normal elasto-adhesiva y la relación cinemática entre $\delta$ y $a$ vienen dadas por las Ecs.~(2) de Millán et al.\ (2025):
+  \begin{align}
+    F_{\mathrm{JKR}}(a) &= \frac{4 E^* a^3}{3 R^*} - 2\pi a^2 \sqrt{\frac{4\gamma E^*}{\pi a}}
+                         = \frac{4 E^* a^3}{3 R^*} - 4\sqrt{\pi\gamma E^* a^3}, \label{eq:F_jkr}\\
+    \delta(a) &= \frac{a^2}{R^*} - 2\sqrt{\frac{\pi\gamma a}{E^*}}
+               = \frac{a^2}{R^*} - \sqrt{\frac{4\pi\gamma a}{E^*}}. \label{eq:delta_a_jkr}
+  \end{align}
+  \item \textbf{Modelo DMT (Derjaguin, Muller \& Toporov, 1975)}: las fuerzas atractivas actúan en la corona exterior periférica sin alterar el perfil hertziano del contacto ($a^2 = R^*\delta$), de modo que la fuerza normal es la superposición aditiva (Ec.~3 de Millán et al., 2025):
+  \begin{equation}
+    F_{\mathrm{DMT}}(\delta) = \frac{4}{3} E^* \sqrt{R^*}\,\delta^{3/2} - 4\pi\gamma R^*.
+    \label{eq:F_dmt}
+  \end{equation}
+\end{itemize}
+\begin{observacion}
+La transición continua entre ambos límites queda gobernada por el parámetro adimensional de Tabor, $\mu_T = \left(\frac{R^* W^2}{E^{*2} z_0^3}\right)^{1/3}$ (con $W = 2\gamma$ y $z_0 \approx 0.3\,\mathrm{nm}$ el espaciado atómico de equilibrio): $\mu_T \gg 1$ favorece JKR (esferas grandes, blandas o muy adhesivas) y $\mu_T \ll 1$ favorece DMT (esferas rígidas, pequeñas o poco adhesivas). Para sílice de $R = 0.5\,\mu\mathrm{m}$, $\mu_T \approx 0.56$ se ubica en la zona intermedia; en el repositorio se utiliza JKR como modelo de producción por compatibilidad directa con el estilo \texttt{pair\_style granular ... jkr} de LAMMPS.
+\end{observacion}
+
+\section{Equivalencia algebraica entre LAMMPS y Millán et al.\ (2025)}
+\label{sec:equivalencia_lammps_millan}
+
+\begin{proposicion}[Equivalencia exacta JKR y forma unificada JKR/DMT]
+\label{prop:equiv_jkr_dmt}
+La condición de equilibrio estático $F_{\mathrm{JKR}}(a_0) = 0$ implica el radio de contacto de LAMMPS
+\begin{equation}
+  a_0 = \left(\frac{9\pi\gamma {R^*}^2}{E^*}\right)^{1/3}, \qquad
+  \delta_0 = \frac{a_0^2}{3R^*},
+  \label{eq:lammps_a0_delta0}
+\end{equation}
+y esta última expresión es algebraicamente idéntica a la fórmula unificada de Millán et al.\ (2025):
+\begin{equation}
+  \delta_0 = \left[k\,R^*\left(\frac{\pi\gamma}{E^*}\right)^2\right]^{1/3},
+  \label{eq:delta0_unificada}
+\end{equation}
+con $k = 3$ para JKR y $k = 9$ para DMT.
+\end{proposicion}
+
+\begin{proof}
+\emph{Caso JKR ($k=3$).} Imponiendo $F_{\mathrm{JKR}}(a_0) = 0$ en la Ec.~\eqref{eq:F_jkr} para $a_0 > 0$:
+\begin{equation*}
+  \frac{4 E^* a_0^3}{3 R^*} = 4\sqrt{\pi\gamma E^* a_0^3}
+  \;\Longleftrightarrow\;
+  \frac{E^* a_0^{3/2}}{3 R^*} = \sqrt{\pi\gamma E^*}.
+\end{equation*}
+Elevando al cuadrado ambos miembros y despejando $a_0^3$:
+\begin{equation}
+  \frac{E^{*2} a_0^3}{9 {R^*}^2} = \pi\gamma E^*
+  \;\Longrightarrow\;
+  a_0^3 = \frac{9\pi\gamma {R^*}^2}{E^*}
+  \;\Longrightarrow\;
+  a_0 = \left(\frac{9\pi\gamma {R^*}^2}{E^*}\right)^{1/3}.
+  \label{eq:deriv_a0}
+\end{equation}
+De la misma igualdad previa se extrae $\sqrt{\pi\gamma/E^*} = a_0^{3/2}/(3R^*)$. Sustituyendo en la relación cinemática~\eqref{eq:delta_a_jkr}:
+\begin{equation}
+  \delta_0 = \frac{a_0^2}{R^*} - 2\sqrt{a_0}\,\frac{a_0^{3/2}}{3R^*}
+           = \frac{a_0^2}{R^*} - \frac{2a_0^2}{3R^*}
+           = \frac{a_0^2}{3R^*}.
+  \label{eq:deriv_delta0_a0}
+\end{equation}
+Reemplazando finalmente \eqref{eq:deriv_a0} en \eqref{eq:deriv_delta0_a0}:
+\begin{align}
+  \delta_0 &= \frac{1}{3R^*}\left(\frac{9\pi\gamma {R^*}^2}{E^*}\right)^{2/3}
+            = \frac{9^{2/3}}{3}\,\frac{{R^*}^{4/3}}{R^*}\left(\frac{\pi\gamma}{E^*}\right)^{2/3} \nonumber\\
+           &= \frac{3^{4/3}}{3^1}\,{R^*}^{1/3}\left(\frac{\pi\gamma}{E^*}\right)^{2/3}
+            = \left[3\,R^*\left(\frac{\pi\gamma}{E^*}\right)^2\right]^{1/3}.
+  \label{eq:equiv_jkr_pasos}
+\end{align}
+
+\emph{Caso DMT ($k=9$).} Imponiendo $F_{\mathrm{DMT}}(\delta_0) = 0$ en la Ec.~\eqref{eq:F_dmt}:
+\begin{equation*}
+  \frac{4}{3} E^* \sqrt{R^*}\,\delta_0^{3/2} = 4\pi\gamma R^*
+  \;\Longleftrightarrow\;
+  \delta_0^{3/2} = 3\sqrt{R^*}\,\frac{\pi\gamma}{E^*}.
+\end{equation*}
+Elevando ambos miembros a la potencia $2/3$:
+\begin{equation}
+  \delta_0 = \left[9\,R^*\left(\frac{\pi\gamma}{E^*}\right)^2\right]^{1/3}.
+  \label{eq:equiv_dmt_pasos}
+\end{equation}
+Unificando \eqref{eq:equiv_jkr_pasos} y \eqref{eq:equiv_dmt_pasos} se obtiene \eqref{eq:delta0_unificada}. Además, el cociente universal entre ambos modelos para un mismo par y material es independiente de $R^*$, $E^*$ y $\gamma$:
+\begin{equation}
+  \frac{\delta_{0,\mathrm{DMT}}}{\delta_{0,\mathrm{JKR}}} = \left(\frac{9}{3}\right)^{1/3} = 3^{1/3} \approx 1.44224957.
+  \label{eq:ratio_dmt_jkr}
+\end{equation}
+\end{proof}
+
+\section{Análisis dimensional, Ec.~(5) de Millán et al.\ y manejo de unidades}
+\label{sec:dimensional_millan}
+
+En la Ec.~(5) de Millán et al.\ (2025) aparece escrita la forma
+\begin{equation}
+  \delta_0 = \sqrt[3]{k R^*}\left(\frac{\pi\gamma}{E^*}\right)^{2/3},
+  \label{eq:ec5_millan}
+\end{equation}
+donde en ciertas impresiones el índice $3$ del radical puede resultar visualmente tenue y confundirse con una raíz cuadrada $\sqrt{kR^*}$. Un chequeo dimensional estricto descarta de inmediato la raíz cuadrada y fija el exponente exacto:
+\begin{itemize}
+  \item Longitud efectiva: $[R^*] = \mathrm{m}$.
+  \item Longitud elastocapilar $\ell_{\mathrm{ec}} \equiv \pi\gamma/E^*$: dado que $[\gamma] = \mathrm{J/m^2} = \mathrm{N/m}$ y $[E^*] = \mathrm{Pa} = \mathrm{N/m^2}$,
+  \begin{equation}
+    \left[\frac{\pi\gamma}{E^*}\right] = \frac{\mathrm{N\cdot m^{-1}}}{\mathrm{N\cdot m^{-2}}} = \mathrm{m}.
+  \end{equation}
+  \item Con raíz cúbica: $[\sqrt[3]{kR^*}]\cdot[\pi\gamma/E^*]^{2/3} = \mathrm{m}^{1/3}\cdot\mathrm{m}^{2/3} = \mathrm{m}$.
+  \item Con una hipotética raíz cuadrada errónea se obtendría $\mathrm{m}^{1/2}\cdot\mathrm{m}^{2/3} = \mathrm{m}^{7/6}$, dimensionalmente inconsistente.
+\end{itemize}
+
+\paragraph{Convención de unidades SI vs.\ $\mu\mathrm{m}$.}
+En el motor computacional, las coordenadas espaciales y radios se expresan en micrómetros ($\mu\mathrm{m}$), mientras que $Y$ y $\gamma$ están tabulados en el SI ($\mathrm{Pa}$ y $\mathrm{J/m^2}$). Dado que $\delta_0 \propto (R^*)^{1/3}$, si se introdujera $R^*$ en $\mu\mathrm{m}$ manteniendo $\gamma/E^*$ en metros, el resultado quedaría contaminado por un factor espurio $(10^6)^{1/3} = 10^2$ (dos órdenes de magnitud de error). La regla invariante implementada en \texttt{\_d0\_jit} (\texttt{generador.py}) es convertir $R^*$ a metros ($R^*_{\mathrm{m}} = R^*_{\mu\mathrm{m}} \times 10^{-6}$), evaluar $\delta_0$ en metros y transformar al final $\delta_{0,\mu\mathrm{m}} = 10^6\,\delta_0$.
+
+\section{Verificación manual paso a paso y referencia de 128 bits}
+\label{sec:verificacion_128bit}
+
+Evaluemos el par monodisperso de referencia de sílice ($R_1 = R_2 = 0.5\,\mu\mathrm{m} = 5.0\times 10^{-7}\,\mathrm{m}$, $Y = 70\times 10^9\,\mathrm{Pa}$, $\nu = 0.17$, $\gamma = 0.025\,\mathrm{J/m^2}$, JKR con $k=3$), conservando cifras suficientes en cada paso intermedio para evitar propagación de errores de redondeo:
+\begin{enumerate}
+  \item \textbf{Radio efectivo}:
+  \begin{equation*}
+    R^* = \frac{0.5\times 0.5}{0.5 + 0.5}\times 10^{-6}\,\mathrm{m} = 2.5\times 10^{-7}\,\mathrm{m}.
+  \end{equation*}
+  \item \textbf{Módulo efectivo}:
+  \begin{equation*}
+    E^* = \frac{70\times 10^9}{2(1 - 0.17^2)} = \frac{70\times 10^9}{1.9422}
+        \approx 3.6041602307\times 10^{10}\,\mathrm{Pa}.
+  \end{equation*}
+  \item \textbf{Longitud elastocapilar $\ell_{\mathrm{ec}}$ y su potencia $2/3$}:
+  \begin{align*}
+    \frac{\pi\gamma}{E^*} &= \frac{\pi \times 0.025}{3.6041602307\times 10^{10}}
+                           \approx 2.1791445112\times 10^{-12}\,\mathrm{m},\\
+    \left(\frac{\pi\gamma}{E^*}\right)^{2/3} &\approx 1.6808398212\times 10^{-8}\,\mathrm{m}^{2/3}.
+  \end{align*}
+  \item \textbf{Factor geométrico}:
+  \begin{equation*}
+    (3 R^*)^{1/3} = (7.5\times 10^{-7}\,\mathrm{m})^{1/3} \approx 9.0856029642\times 10^{-3}\,\mathrm{m}^{1/3}.
+  \end{equation*}
+  \item \textbf{Solapamiento y distancia de equilibrio}:
+  \begin{align*}
+    \delta_0 &= (9.0856029642\times 10^{-3})\,(1.6808398212\times 10^{-8})\,\mathrm{m}
+              \approx 1.5271356487\times 10^{-10}\,\mathrm{m},\\
+    d_0 &= 1.0\,\mu\mathrm{m} - 1.5271356487\times 10^{-4}\,\mu\mathrm{m}
+         \approx 0.9998472864\,\mu\mathrm{m}.
+  \end{align*}
+\end{enumerate}
+
+\begin{observacion}[Corrección respecto de versiones preliminares de las notas]
+En versiones preliminares de la documentación aparecía $\delta_0 \approx 1.5274\times 10^{-10}\,\mathrm{m}$ debido a un error de redondeo en el paso~3 ($1.68114\times 10^{-8}$ en lugar de $1.68084\times 10^{-8}$). Aunque la diferencia relativa es solo $1.7\times 10^{-4}$ en $\delta_0$, contrastar contra aritmética extendida elimina cualquier ambigüedad en los tests unitarios.
+\end{observacion}
+
+\paragraph{Dato numérico de referencia (128 bits).}
+La evaluación en precisión cuádruple (36 dígitos significativos, \texttt{mp.dps = 36}) ejecutada con \nolinkurl{tools/referencia_jkr_mpmath.py} y \nolinkurl{tools/verificacion_jkr_brilliantov.py} fija la referencia exacta del repositorio para $R_1 = R_2 = 0.5\,\mu\mathrm{m}$ (JKR):
+\begin{align}
+  E^*      &= 36\,041\,602\,306.6625476264030480897950777\,\mathrm{Pa}, \nonumber\\
+  a_0      &= 1.0702110710114227654904062598696476\times 10^{-8}\,\mathrm{m}, \nonumber\\
+  \delta_0 &= 1.52713564868722210823822603569579808\times 10^{-10}\,\mathrm{m}, \nonumber\\
+  d_0      &= 0.99984728643513127778917617739643042\,\mu\mathrm{m}.
+  \label{eq:ref_128bit}
+\end{align}
+En aritmética estándar \texttt{float64} (53 bits de mantisa, $\epsilon_{\mathrm{mach}} \approx 2.22\times 10^{-16}$), la función \texttt{\_d0\_jit} entrega $d_0 = 0.9998472864351313\,\mu\mathrm{m}$ (coincidencia hasta el 16.º dígito), lo cual demuestra que \texttt{float64} es plenamente suficiente para el cálculo interno, mientras que el verdadero peligro reside en el \emph{truncamiento decimal} al exportar coordenadas a disco (Capítulo~\ref{ch:viscoelastica}).
+
+\section{Generalización polidispersa y factorización de $\Cmat$}
+\label{sec:generalizacion_polidispersa}
+
+En un sistema polidisperso donde cada par en contacto $(R_1, R_2)$ posee radios distintos tomados de $[\rmin, \rmax]$, evaluar repetidamente $(\pi\gamma/E^*)^2$ dentro del bucle de crecimiento resulta redundante cuando el material es homogéneo. La Ec.~\eqref{eq:delta0_unificada} admite una factorización exacta entre una constante puramente material y un factor puramente geométrico:
+\begin{equation}
+  \delta_0(R_1, R_2) = \left[\Cmat\,R^*(R_1, R_2)\right]^{1/3},
+  \qquad
+  \Cmat \equiv k\left(\frac{\pi\gamma}{E^*}\right)^2,
+  \qquad
+  [\Cmat] = \mathrm{m}^2.
+  \label{eq:factorizacion_cmat}
+\end{equation}
+Para sílice en precisión de 128 bits (\nolinkurl{data/processed/verificacion_jkr_brilliantov.json}):
+\begin{equation*}
+  \Cmat^{\mathrm{JKR}} = 1.4245996621\times 10^{-23}\,\mathrm{m}^2,
+  \qquad
+  \Cmat^{\mathrm{DMT}} = 4.2737989863\times 10^{-23}\,\mathrm{m}^2.
+\end{equation*}
+
+Una consecuencia física importante del radio efectivo $R^* = \frac{R_1 R_2}{R_1 + R_2}$ en pares muy asimétricos ($R_2 \gg R_1$) es que $R^* = R_1 (1 + R_1/R_2)^{-1} \to R_1$: el contacto de una esfera pequeña contra una esfera grande converge al contacto de la esfera pequeña contra un plano rígido, de modo que $\delta_0(R_1, R_2) \to 2^{1/3}\delta_0(R_1, R_1) \approx 1.2599\,\delta_0(R_1, R_1)$. La Tabla~\ref{tab:pares_polidispersos} presenta los valores exactos para los pares característicos del régimen bidisperso/polidisperso de producción ($r_s = 0.4\,\mu\mathrm{m}$, $r_\ell = 1.6\,\mu\mathrm{m}$, razón $\lambda = 4$) junto con el par monodisperso de referencia ($R = 0.5\,\mu\mathrm{m}$).
+
+\begin{table}[htbp]
+\centering
+\caption{Equilibrio estático JKR ($k=3$) y DMT ($k=9$) en precisión de 128 bits para pares de sílice (datos de \texttt{tools/verificacion\_jkr\_brilliantov.py}).}
+\label{tab:pares_polidispersos}
+\begin{tabular}{lccccc}
+\toprule
+Par $(R_1, R_2)$ [$\mu\mathrm{m}$] & $R^*$ [$\mu\mathrm{m}$] & $a_0^{\mathrm{JKR}}$ [nm] & $\delta_0^{\mathrm{JKR}}$ [nm] & $d_0^{\mathrm{JKR}}$ [$\mu\mathrm{m}$] & $\delta_0^{\mathrm{DMT}}$ [nm] \\
+\midrule
+$(0.5, 0.5)$ (mono) & $0.250$ & $10.7021$ & $0.152714$ & $0.9998472864$ & $0.220251$ \\
+$(0.4, 0.4)$ ($ss$) & $0.200$ & $9.2228$  & $0.141767$ & $0.7998582333$ & $0.204463$ \\
+$(0.4, 1.6)$ ($s\ell$) & $0.320$ & $12.6166$ & $0.165811$ & $1.9998341886$ & $0.239141$ \\
+$(1.6, 1.6)$ ($\ell\ell$) & $0.800$ & $23.2400$ & $0.225041$ & $3.1997749594$ & $0.324565$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Obsérvese que, al pasar del par $(0.4, 0.4)$ al par $(1.6, 1.6)$ (un factor $4$ en el radio), el solapamiento $\delta_0$ crece solo en un factor $4^{1/3} \approx 1.5874$, por lo que la deformación relativa $\delta_0/(R_1+R_2) \propto R^{-2/3}$ disminuye con el tamaño del grano ($1.77\times 10^{-4}$ para $ss$ frente a $7.03\times 10^{-5}$ para $\ell\ell$). En otras palabras, los granos más grandes requieren proporcionalmente \emph{más} precisión relativa en $d_0$ para localizar el mínimo de energía sin error.
