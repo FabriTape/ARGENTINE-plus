@@ -33,3 +33,59 @@ def test_distancia_equilibrio_dmt_mayor_que_jkr():
     # DMT usa k=9 > 3 => mayor solapamiento y menor distancia centro-centro.
     assert delta0_dmt > delta0_jkr
     assert d0_dmt < d0_jkr
+
+import numpy as np
+
+from argentine import LinkedCellGrid, _coord_to_cell_jit
+
+
+def test_linked_cell_insercion_lifo():
+    grid = LinkedCellGrid(box_size=(10.0, 10.0, 10.0), cell_size=2.0, max_particles=10)
+    p0 = grid.insert_particle(np.array([1.0, 1.0, 1.0]), 0.5)
+    p1 = grid.insert_particle(np.array([1.2, 1.0, 1.0]), 0.5)
+    p2 = grid.insert_particle(np.array([1.4, 1.0, 1.0]), 0.5)
+    assert (p0, p1, p2) == (0, 1, 2)
+
+    cell = grid.coord_to_cell(np.array([1.0, 1.0, 1.0]))
+    # LIFO: la cabeza apunta al último insertado y la cadena baja hasta -1.
+    assert grid.head[cell] == 2
+    assert grid.next_particle[2] == 1
+    assert grid.next_particle[1] == 0
+    assert grid.next_particle[0] == -1
+
+    # Otra celda queda independiente.
+    p3 = grid.insert_particle(np.array([8.0, 8.0, 8.0]), 0.5)
+    cell2 = grid.coord_to_cell(np.array([8.0, 8.0, 8.0]))
+    assert p3 == 3
+    assert grid.head[cell2] == 3
+    assert grid.next_particle[3] == -1
+
+
+def test_check_overlap_tres_casos():
+    radio = 0.5
+    d0, _ = distancia_equilibrio(radio, radio, Y=Y, nu=NU, gamma=GAMMA, modelo="jkr")
+    grid = LinkedCellGrid(box_size=(10.0, 10.0, 10.0), cell_size=1.5, max_particles=10)
+    grid.insert_particle(np.array([5.0, 5.0, 5.0]), radio)
+
+    # (1) Choca: centros mucho más cerca que d0.
+    choca = grid.check_overlap(
+        np.array([5.2, 5.0, 5.0]), radio, parent_idx=-1, delta_tol=1e-4,
+        periodic=(True, True, True)
+    )
+    assert choca is True
+
+    # (2) Libre: bien separado.
+    libre = grid.check_overlap(
+        np.array([7.0, 5.0, 5.0]), radio, parent_idx=-1, delta_tol=1e-4,
+        periodic=(True, True, True)
+    )
+    assert libre is False
+
+    # (3) Contacto de equilibrio d0: no debe marcarse como solapamiento.
+    # Se usa delta_tol >= delta0 (la indentación JKR es ~1.53e-4 um).
+    _, delta0 = distancia_equilibrio(radio, radio, Y=Y, nu=NU, gamma=GAMMA, modelo="jkr")
+    en_contacto = grid.check_overlap(
+        np.array([5.0 + d0, 5.0, 5.0]), radio, parent_idx=-1,
+        delta_tol=delta0 + 1e-6, periodic=(True, True, True)
+    )
+    assert en_contacto is False

@@ -290,4 +290,335 @@ def distancia_equilibrio(R1_um, R2_um, Y=70e9, nu=0.17, gamma=0.025, modelo="jkr
     return d_0, delta_0_um
 \end{lstlisting}
 
+\section{Clase 2: Detección espacial de colisiones y listas de celdas enlazadas ($O(1)$)}
+
+Una vez establecida la distancia de equilibrio $d_0$ a la que debe quedar una
+partícula respecto de otra con la que colisiona o se adhiere, el problema
+algorítmico central es: \emph{¿dónde se coloca la nueva partícula sin chocar con
+ninguna de las ya existentes?} Para evitar el costo $O(N^2)$ del chequeo de
+colisiones, se estructura el espacio tridimensional mediante una grilla de
+celdas enlazadas, usando dos arreglos planos contiguos en memoria:
+\texttt{head} y \texttt{next\_particle}.
+
+\subsection{El cuello de botella $O(N^2)$}
+
+Si hay $N$ partículas ya colocadas y se quiere probar si una nueva partícula de
+prueba choca con alguna de ellas:
+\begin{itemize}
+  \item \textbf{Enfoque ingenuo}: calcular la distancia contra las $N$ partículas
+  existentes. Para insertar $N$ partículas en total, el costo acumulado es
+  $O(N^2)$. Para $N = 50\,000$ son $\approx 2.5\times 10^{9}$ chequeos de
+  distancia.
+  \item \textbf{Enfoque de celdas enlazadas} (\emph{linked-cell list}): dividir la
+  caja de simulación en una grilla de celdas cúbicas 3D cuyo lado
+  $L_{\text{cell}}$ sea al menos el diámetro máximo de interacción
+  $r_{\text{cut}} = 2 R_{\max}$. Como ninguna partícula puede chocar más allá de
+  $r_{\text{cut}}$, solo hay que revisar la celda donde cae la candidata y sus
+  \textbf{27 celdas vecinas} (en 3D: la propia, 6 caras, 12 aristas y 8
+  vértices). Esto reduce el chequeo de solapamiento a \textbf{tiempo constante
+  $O(1)$}.
+\end{itemize}
+
+\subsection{La estructura \texttt{head} y \texttt{next\_particle}}
+
+En Python tradicional o en C++ suele usarse una lista de listas
+(\texttt{grid[i][j][k] = [p1, p2]}). Pero en simulaciones de alto rendimiento (y
+para compilar después con Numba), alojar listas dinámicas destruye la memoria
+caché y no compila bien en modo JIT rápido. El truco estándar de la dinámica
+molecular (LAMMPS, Gromacs) son \textbf{dos arrays planos contiguos de NumPy de
+enteros}:
+\begin{enumerate}
+  \item \texttt{head} (tamaño
+  $n_{\text{cells}}^{\text{total}} = n_x\,n_y\,n_z$): guarda el índice de la
+  \textbf{última partícula} que cayó en esa celda. Inicializado con $-1$
+  (indicando que la celda está vacía).
+  \item \texttt{next\_particle} (tamaño \texttt{max\_particles}, p. ej.\ $N$):
+  guarda el índice de la partícula que estaba en esa misma celda antes que la
+  actual. También inicializado en $-1$.
+\end{enumerate}
+
+\subsection{Inserción en $O(1)$: lista enlazada inversa}
+
+Si en la celda $c$ caen las partículas con índices $0$, $3$ y $7$ en ese orden
+temporal:
+\begin{enumerate}
+  \item \textbf{Llega la partícula 0}: mira quién está en la celda,
+  \texttt{prev = head[c]} (es $-1$); registra su predecesor
+  \texttt{next\_particle = -1}; pasa a ser la cabeza de la celda
+  \texttt{head[c] = 0}.
+  \item \textbf{Llega la partícula 3}: \texttt{prev = head[c]} (es $0$);
+  \texttt{next\_particle = 0}; pasa a ser la nueva cabeza \texttt{head[c] = 3}.
+  \item \textbf{Llega la partícula 7}: \texttt{prev = head[c]} (es $3$);
+  \texttt{next\_particle = 3}; pasa a ser la nueva cabeza \texttt{head[c] = 7}.
+\end{enumerate}
+
+El recorrido de las partículas de una celda $c$ arranca en la cabeza y
+retrocede:
+\begin{lstlisting}[style=py]
+p_idx = head[c]
+while p_idx != -1:
+    # Procesar particula p_idx (primero vera la 7, luego la 3, luego la 0)
+    p_idx = next_particle[p_idx]
+\end{lstlisting}
+Esto no requiere alocación dinámica de memoria, usa acceso contiguo en arrays y
+es 100\,\% compatible con Numba.
+
+\subsection{Mapeo de coordenadas 3D a índice 1D de celda}
+
+Para una caja con límites $[0, L_x]\times[0, L_y]\times[0, L_z]$ y tamaño de celda
+$L_{\text{cell}}$:
+\begin{enumerate}
+  \item Número de celdas por eje:
+  \begin{equation}
+  n_x = \left\lfloor \frac{L_x}{L_{\text{cell}}} \right\rfloor,\quad
+  n_y = \left\lfloor \frac{L_y}{L_{\text{cell}}} \right\rfloor,\quad
+  n_z = \left\lfloor \frac{L_z}{L_{\text{cell}}} \right\rfloor.
+  \end{equation}
+  \item Tamaño real de cada celda ajustado:
+  \begin{equation}
+  d_x = \frac{L_x}{n_x},\quad d_y = \frac{L_y}{n_y},\quad d_z = \frac{L_z}{n_z}.
+  \end{equation}
+  \item Coordenadas continuas $(x,y,z)$ a índices discretos de celda
+  $(i_x,i_y,i_z)$:
+  \begin{equation}
+  i_x = \mathrm{int}(x/d_x),\quad i_y = \mathrm{int}(y/d_y),\quad
+  i_z = \mathrm{int}(z/d_z),
+  \end{equation}
+  asegurando que si una partícula cae exactamente en el borde superior
+  $x = L_x$, se clampee a $n_x - 1$ (análogamente en $y$ y $z$).
+  \item Aplanado (\emph{flattening}) 3D$\to$1D:
+  \begin{equation}
+  \text{cell\_id} = i_x + n_x\,(i_y + n_y\, i_z).
+  \end{equation}
+\end{enumerate}
+
+\subsection{Detección de solapamiento en las 27 celdas vecinas}
+
+Cuando se propone colocar una partícula candidata de radio $R_{\text{cand}}$ en
+una posición de prueba
+$\mathbf{r}_{\text{cand}} = (x_c, y_c, z_c)$, hay que saber si choca con alguna
+partícula existente. Si la candidata cae en la celda discreta
+$(i_x, i_y, i_z)$, sus posibles contactos físicos solo pueden estar en
+\begin{equation}
+\Delta i_x \in \{-1,0,1\},\quad
+\Delta i_y \in \{-1,0,1\},\quad
+\Delta i_z \in \{-1,0,1\},
+\end{equation}
+es decir, $3\times 3\times 3 = 27$ celdas en total.
+
+\subsection{Condiciones de contorno: caja abierta y periódica (PBC)}
+\begin{itemize}
+  \item \textbf{Caja abierta / esfera aislada (cluster)}: si una celda vecina se
+  sale de los bordes (por ejemplo, $i_x + \Delta i_x < 0$ o $\ge n_x$),
+  simplemente se ignora (\texttt{continue}).
+  \item \textbf{Condiciones periódicas de contorno (PBC)}: si una partícula cruza
+  la pared derecha, sus vecinas pueden estar en la pared izquierda. En ese caso,
+  los índices de celda se envuelven con el operador módulo:
+  \begin{equation}
+  i'_x = (i_x + \Delta i_x) \bmod n_x,
+  \end{equation}
+  y al calcular la distancia entre partículas se aplica la \textbf{convención de
+  imagen mínima}:
+  \begin{align}
+  dx &= x_{\text{cand}} - x_{\text{existente}},\\
+  \text{si } dx &> L_x/2 \implies dx -= L_x,\\
+  \text{si } dx &< -L_x/2 \implies dx += L_x.
+  \end{align}
+  El mismo tratamiento se aplica a $dy$ y $dz$ con $L_y$ y $L_z$.
+\end{itemize}
+
+\subsection{Criterio físico de solapamiento}
+
+Para cada partícula $j$ encontrada en esas 27 celdas:
+\begin{enumerate}
+  \item Se calcula la distancia al cuadrado $d^2 = dx^2 + dy^2 + dz^2$.
+  \item Se calcula la distancia mínima permitida
+  \begin{equation}
+  d_{\min} = R_{\text{cand}} + R_j - \delta_{\text{tol}},
+  \end{equation}
+  donde $\delta_{\text{tol}}$ es una pequeña tolerancia de solapamiento o el
+  $\delta_0$ de equilibrio calculado en la Clase 1.
+  \item Si $d^2 < d_{\min}^2$, hay colisión inadmisible y la posición se rechaza
+  de inmediato.
+\end{enumerate}
+
+\subsection{Análisis del cuello de botella Python/NumPy frente a Numba}
+
+Para validar el comportamiento y la escalabilidad de las distintas estrategias
+de cálculo de listas de celdas enlazadas se plantea un estudio paramétrico
+variando $N$ desde $10$ hasta $10^6$, comparando cuatro metodologías:
+\begin{enumerate}
+  \item \textbf{NumPy puro (totalmente vectorial)}: operaciones con arrays de
+  NumPy sin bucles explícitos.
+  \item \textbf{JIT con bucle escalar (Numba)}: bucle optimizado donde los
+  accesos y operaciones se realizan elemento a elemento.
+  \item \textbf{JIT combinado (bucle + operaciones \texttt{Array[3]})}: bucle
+  compilado que procesa sub-arrays locales de tamaño 3.
+  \item \textbf{Llamadas individuales a JIT en bucle Python (ingenuo)}: el
+  cuello de botella clásico donde Python gestiona el bucle exterior.
+\end{enumerate}
+Para obtener mediciones robustas, libres de fluctuaciones del sistema operativo
+o de sobrecostes de primera compilación (\emph{warmup}), se ejecutan múltiples
+repeticiones para cada valor de $N$ y se reporta el promedio junto a su
+desviación estándar (barras de error).
+
+\paragraph{El cuello de botella de Python.}
+Crear listas por comprensión (\texttt{[min(...) for i in range(3)]}), listas
+dinámicas (\texttt{found.append(...)}), accesos a atributos de clase
+(\texttt{self.d}, \texttt{self.head}) e indexación escalar en NumPy desde Python
+puro agrega una sobrecarga (\emph{overhead}) de microsegundos por llamada. Al
+insertar o chequear decenas de miles de partículas candidatas, esa sobrecarga
+acumulada se traduce en minutos o incluso horas.
+
+\paragraph{NumPy no hace milagros con escalares.}
+NumPy es ultrarrápido cuando opera en bloque sobre arrays de cientos de miles de
+elementos a la vez en C (\texttt{a + b}). Pero cuando se le piden operaciones
+punto a punto con vectores de 3 elementos (\texttt{pos[i] / self.d[i]}), Python
+tarda más empaquetando y desempaquetando los escalares de NumPy que haciendo el
+cálculo.
+
+Por esta razón, la arquitectura de los motores separa el problema en dos capas:
+\begin{itemize}
+  \item \textbf{Capa contenedora (Python)}: maneja la configuración, guarda los
+  arrays contiguos en memoria y coordina el flujo.
+  \item \textbf{Capa de ejecución intensiva (Numba \texttt{@njit})}: funciones
+  puras que reciben arrays planos de NumPy y tipos primitivos
+  (\texttt{float64}, \texttt{int32}), eliminando por completo las clases de
+  Python y las listas en el bucle caliente.
+\end{itemize}
+
+\subsection{Implementación}
+
+\begin{lstlisting}[style=py,caption={Mapeo de coordenadas a celda y chequeo de solapamiento en 27 celdas.}]
+import numpy as np
+from numba import njit
+
+@njit
+def _coord_to_cell_jit(pos, d, n_vec):
+    ix = min(int(pos[0] / d[0]), n_vec[0] - 1)
+    iy = min(int(pos[1] / d[1]), n_vec[1] - 1)
+    iz = min(int(pos[2] / d[2]), n_vec[2] - 1)
+    return int(ix + n_vec[0] * (iy + n_vec[1] * iz))
+
+@njit
+def _check_overlap_jit(pos_cand, pos, rad, head, next_particle, L, rad_cand,
+                       d, n_vec, parent_idx=-1, delta_tol=1e-4,
+                       periodic=(True, True, False)):
+    ix = min(int(pos_cand[0] / d[0]), n_vec[0] - 1)
+    iy = min(int(pos_cand[1] / d[1]), n_vec[1] - 1)
+    iz = min(int(pos_cand[2] / d[2]), n_vec[2] - 1)
+
+    for dz in range(iz - 1, iz + 2):
+        if not periodic[2]:
+            if dz < 0 or dz >= n_vec[2]: continue
+            cz = dz
+        else:
+            cz = dz % int(n_vec[2])
+
+        for dy in range(iy - 1, iy + 2):
+            if not periodic[1]:
+                if dy < 0 or dy >= n_vec[1]: continue
+                cy = dy
+            else:
+                cy = dy % int(n_vec[1])
+
+            for dx in range(ix - 1, ix + 2):
+                if not periodic[0]:
+                    if dx < 0 or dx >= n_vec[0]: continue
+                    cx = dx
+                else:
+                    cx = dx % int(n_vec[0])
+
+                cell_id = int(cx + n_vec[0] * (cy + n_vec[1] * cz))
+                j = head[cell_id]
+                while j != -1:
+                    if j != parent_idx:
+                        ddx = pos_cand[0] - pos[j, 0]
+                        if periodic[0]:
+                            if ddx > L[0] * 0.5: ddx -= L[0]
+                            elif ddx < -L[0] * 0.5: ddx += L[0]
+
+                        ddy = pos_cand[1] - pos[j, 1]
+                        if periodic[1]:
+                            if ddy > L[1] * 0.5: ddy -= L[1]
+                            elif ddy < -L[1] * 0.5: ddy += L[1]
+
+                        ddz = pos_cand[2] - pos[j, 2]
+                        if periodic[2]:
+                            if ddz > L[2] * 0.5: ddz -= L[2]
+                            elif ddz < -L[2] * 0.5: ddz += L[2]
+
+                        dist_square = ddx*ddx + ddy*ddy + ddz*ddz
+                        min_dist = rad_cand + rad[j] - delta_tol
+                        if dist_square < min_dist * min_dist:
+                            return True
+                    j = next_particle[j]
+    return False
+\end{lstlisting}
+
+La clase \texttt{LinkedCellGrid} encapsula los arreglos contiguos y delega el
+bucle caliente a las funciones compiladas:
+\begin{lstlisting}[style=py,caption={Contenedor de la grilla de celdas enlazadas.}]
+class LinkedCellGrid:
+    def __init__(self, box_size, cell_size, max_particles):
+        L = np.array(box_size, dtype=np.float64)
+        L_cell = np.array(cell_size, dtype=np.float64)
+        self.n_vec = np.floor(L / L_cell).astype(np.int32)
+        self.d = L / self.n_vec
+        total_cells = int(np.prod(self.n_vec))
+
+        self.head = np.full(total_cells, -1, dtype=np.int32)
+        self.next_particle = np.full(max_particles, -1, dtype=np.int32)
+        self.pos = np.zeros((max_particles, 3), dtype=np.float64)
+        self.rad = np.zeros(max_particles, dtype=np.float64)
+        self.count = 0
+
+    def coord_to_cell(self, pos):
+        return _coord_to_cell_jit(pos, self.d, self.n_vec)
+
+    def insert_particle(self, pos, radius):
+        p_idx = self.count
+        self.pos[p_idx] = pos
+        self.rad[p_idx] = radius
+        cell_id = self.coord_to_cell(pos)
+        self.next_particle[p_idx] = self.head[cell_id]
+        self.head[cell_id] = p_idx
+        self.count += 1
+        return p_idx
+
+    def get_particles_in_cell(self, cell_id):
+        found = []
+        p_idx = self.head[cell_id]
+        while p_idx != -1:
+            found.append(p_idx)
+            p_idx = self.next_particle[p_idx]
+        return found
+
+    def check_overlap(self, pos_cand, rad_cand, parent_idx=-1, delta_tol=1e-4,
+                      periodic=(True, True, False)):
+        return _check_overlap_jit(
+            pos_cand=pos_cand.astype(np.float64),
+            pos=self.pos,
+            rad=self.rad,
+            head=self.head,
+            next_particle=self.next_particle,
+            L=self.d * self.n_vec,
+            rad_cand=float(rad_cand),
+            d=self.d,
+            n_vec=self.n_vec,
+            parent_idx=parent_idx,
+            delta_tol=float(delta_tol),
+            periodic=periodic,
+        )
+\end{lstlisting}
+
+\paragraph{Verificación de la estructura \texttt{head}/\texttt{next}.}
+Para una caja de $10\times 10\times 10\,\mu\mathrm{m}$ con celdas de
+$2.0\,\mu\mathrm{m}$ se insertan tres partículas en una misma región y una
+cuarta en otra región lejana. El recorrido de la celda cercana devuelve los
+índices en orden inverso de inserción (LIFO), \texttt{[2, 1, 0]}, y la celda
+lejana devuelve \texttt{[3]}. Esto confirma la mecánica de lista enlazada
+inversa descripta arriba.
+
+
 \end{document}
