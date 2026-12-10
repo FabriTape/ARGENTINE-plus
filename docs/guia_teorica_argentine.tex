@@ -1136,4 +1136,202 @@ citados arriba corresponden a una corrida concreta y no deben interpretarse como
 propiedades universales del código.
 
 
+\section{Clase 6: Selección del padre en $O(\log N)$ con Lazy Min-Heap}
+
+El motor JIT de la Clase 5 sigue pagando una búsqueda lineal sobre los padres
+activos en cada inserción (\texttt{np.argmin} o un barrido manual), lo que lleva
+el costo total a $O(N^2)$. Esta clase reemplaza esa búsqueda por una cola de
+prioridad implementada como \textbf{min-heap binario plano} compatible con Numba
+y la vuelve \emph{perezosa} (lazy) para lidiar con un campo de densidad que
+cambia entre inserciones.
+
+\subsection{El min-heap binario sobre arrays planos}
+
+Un min-heap es un árbol binario almacenado en un array de forma implícita: el
+nodo $i$ tiene hijos en $2i+1$ y $2i+2$ y padre en $\lfloor (i-1)/2 \rfloor$.
+La propiedad de orden exige que la clave de todo nodo sea menor o igual que las
+de sus hijos, de modo que el mínimo global vive siempre en la raíz ($i=0$).
+Dos operaciones bastan:
+\begin{itemize}
+  \item \textbf{Inserción} (sift-up): se coloca el nuevo elemento al final y se
+  lo ``burbujea'' hacia arriba mientras su clave sea menor que la del padre.
+  Costo $O(\log N)$.
+  \item \textbf{Extracción del mínimo} (sift-down): se guarda la raíz, se mueve
+  el último elemento a la raíz y se lo empuja hacia abajo intercambiándolo con
+  el menor de sus hijos. Costo $O(\log N)$.
+\end{itemize}
+Para que Numba compile sin clases ni listas dinámicas, el heap se representa con
+dos arrays paralelos: \texttt{heap\_dens} (claves, \texttt{float64}) y
+\texttt{heap\_idxs} (índices de partícula, \texttt{int32}), más un entero
+\texttt{heap\_size}. La capacidad se reserva de antemano
+(\texttt{N\_particulas * 10}) porque las re-inserciones perezosas pueden hacer
+crecer el heap más allá de $N$.
+
+\subsection{Por qué el heap debe ser perezoso}
+
+La clave del heap es la densidad local del padre en el campo \texttt{F}. Pero
+\texttt{F} \textbf{solo crece}: cada \texttt{splat\_particle} suma masa positiva
+en una región. Por lo tanto, la densidad guardada de un padre al momento de
+insertarlo es una \emph{cota inferior} de su densidad actual. Extraer la raíz del
+heap no garantiza que ese padre sea el de menor densidad real: puede haber
+subido desde que se encoló.
+
+La estrategia perezosa resuelve esto sin actualizar claves en el lugar (lo que
+exigiría \emph{decrease-key}, costoso y difícil de implementar en un heap plano):
+\begin{enumerate}
+  \item Se extrae la raíz $(\delta_{\text{guardada}}, p)$.
+  \item Se lee la densidad real actual $\delta_{\text{real}} = F[\text{voxel}(p)]$.
+  \item Si $|\delta_{\text{real}} - \delta_{\text{guardada}}| > \tau$
+  (con $\tau = 10^{-8}$ como tolerancia), la clave quedó vieja: se reinserta
+  $(\delta_{\text{real}}, p)$ y se vuelve a extraer la raíz.
+  \item Si coinciden dentro de $\tau$, ese $p$ es el padre de menor densidad
+  real \emph{garantizado}, porque cualquier otro elemento del heap tiene clave
+  guardada mayor y, como las claves guardadas son cotas inferiores de las
+  densidades reales, ninguna densidad real puede ser menor.
+\end{enumerate}
+El paso 3 puede repetirse varias veces, pero en la práctica el número de
+re-inserciones por inserción es pequeño: el heap converge. El peor caso teórico
+de una secuencia de operaciones perezosas puede ser peor que $O(\log N)$, pero
+el costo amortizado se mantiene bajo porque las densidades cambian poco entre
+pasos consecutivos.
+
+\paragraph{Diferencia con la estrategia ``directa''.}
+En la Clase 4, cuando un padre agotaba sus $K$ intentos, se lo \textbf{eliminaba
+para siempre} de la lista de candidatos. Con el heap perezoso, un padre exitoso
+se \textbf{reinserta} con su densidad actualizada (no se descarta), y la nueva
+partícula también entra al heap. Un padre que falló sus intentos
+(\texttt{nueva\_pos} inválida) simplemente no se reinserta: se lo deja caer. Esto
+mantiene el conjunto de padres activos coherente con la geometría real del
+agregado.
+
+\subsection{Implementación}
+
+\begin{lstlisting}[style=py,caption={Push y pop de un min-heap plano compatibles con Numba.}]
+@njit
+def _heap_push_jit(heap_dens, heap_idxs, size, dens, p_idx):
+    i = size
+    heap_dens[i] = dens
+    heap_idxs[i] = p_idx
+    while i > 0:
+        padre = (i - 1) // 2
+        if heap_dens[i] < heap_dens[padre]:
+            # intercambio
+            ...
+            i = padre
+        else:
+            break
+    return size + 1
+
+@njit
+def _heap_pop_jit(heap_dens, heap_idxs, size):
+    if size == 0:
+        return -1.0, -1, size
+    min_dens, min_idx = heap_dens[0], heap_idxs[0]
+    heap_dens[0], heap_idxs[0] = heap_dens[size - 1], heap_idxs[size - 1]
+    nuevo_size = size - 1
+    i = 0
+    while True:
+        # comparar con hijos y bajar el menor
+        ...
+    return min_dens, min_idx, nuevo_size
+\end{lstlisting}
+
+El bucle principal \texttt{\_generar\_lazy\_heap\_core} sigue la misma
+secuencia que el motor de la Clase 5 (elegir padre, proponer candidata, insertar
+y hacer splatting), con dos cambios: (i) el padre se obtiene con
+\texttt{\_heap\_pop\_jit} más el chequeo perezoso; (ii) tras una inserción
+exitosa se reinserta el padre con su densidad actualizada y se encola la nueva
+partícula con la densidad de su voxel.
+
+\subsection{Validación}
+
+Se prueba que el heap perezoso devuelve el padre correcto cuando las claves
+guardadas quedaron desactualizadas: con tres padres encolados a densidad $0$,
+se sube artificialmente la densidad de dos de ellos en \texttt{F} y se verifica
+que el primero extraído es el único que sigue en $0$. Además se corre el motor
+completo con $N=50$ y se comprueba ausencia de solapamientos y contención en la
+caja.
+
+\subsection{Escalamiento medido}
+
+Para medir el escalamiento se mantiene la \textbf{densidad numérica constante}:
+la caja crece con $N$ como $L_{\text{box}} \propto N^{1/3}$, de modo que el
+número de partículas por unidad de volumen no cambia con $N$. Se usa
+\texttt{gc.collect()} antes de cada corrida y un número de repeticiones que
+decrece con $N$ (más repeticiones para los tamaños chicos, menos para los
+grandes). Los tiempos son de \emph{wall-clock} en una máquina concreta; son una
+instantánea, no una propiedad universal.
+
+\begin{center}
+\begin{tabular}{rrr}
+\toprule
+$N$ & reps & Tiempo [s] (media $\pm$ desv.) \\
+\midrule
+$1$ & 50 & $7.63e-05 \pm 3.9e-06$ \\
+$2$ & 50 & $1.20e-04 \pm 8.1e-06$ \\
+$3$ & 50 & $1.64e-04 \pm 3.8e-05$ \\
+$4$ & 50 & $1.97e-04 \pm 1.4e-05$ \\
+$5$ & 50 & $2.33e-04 \pm 8.3e-06$ \\
+$6$ & 50 & $2.72e-04 \pm 1.5e-05$ \\
+$7$ & 50 & $3.09e-04 \pm 1.1e-05$ \\
+$8$ & 50 & $3.48e-04 \pm 2.3e-05$ \\
+$9$ & 50 & $3.83e-04 \pm 1.3e-05$ \\
+$10$ & 50 & $4.25e-04 \pm 1.9e-05$ \\
+$68$ & 50 & $2.56e-03 \pm 1.0e-04$ \\
+$464$ & 50 & $3.09e-02 \pm 1.5e-03$ \\
+$3\,162$ & 5 & $6.72e-02 \pm 1.8e-03$ \\
+$21\,544$ & 5 & $2.96e-01 \pm 4.9e-03$ \\
+$1\times10^{6}$ & 1 & $12.43$ \\
+$5\times10^{6}$ & 1 & $74.56$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Ajuste logarítmico con tiempo basal.}
+El costo dominante esperado tras eliminar la búsqueda lineal es
+$O(N\log N)$ (una selección $O(\log N)$ por partícula, más el costo de
+splatting). Para contrastarlo se ajusta
+\begin{equation}
+  \log_{10}\!\left(t - \beta_0\right) = \log_{10} C + m\,\log_{10}\!\left(N\log N\right),
+\end{equation}
+donde $\beta_0 = 1.584387\times 10^{-4}\,\mathrm{s}$ es un \textbf{tiempo basal
+heredado} del análisis histórico (estimado como el tiempo de inicialización que
+no escala con $N$); su procedencia debe citarse como supuesto, no como una
+constante física. Se excluye $N=1$ por la singularidad de $\log N$ y todo punto
+con $t \le \beta_0$. Se reportan dos variantes: $m$ libre y el ajuste estricto
+$m=1$.
+
+\begin{center}
+\begin{tabular}{lc}
+\toprule
+Cantidad ajustada & Valor \\
+\midrule
+Puntos usados & 14 (se excluyen $N=1$ y $N=2$) \\
+$m$ libre & $0.8606$ \\
+$C$ (con $m$ libre) [s] & $1.216e-05$ \\
+$C$ (estricto, $m=1$) [s] & $4.984e-06$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+El exponente medido $m\approx 0.86$ queda \emph{por debajo} de la unidad. Esto indica que, en el rango cubierto, el costo crece algo más despacio que $N\log N$; el término $N\log N$ no domina limpiamente sobre el resto (splatting, cache, número de re-inserciones perezosas). El ajuste estricto $m=1$ fuerza la forma teórica y debe leerse como una comparación, no como una validación de que $O(N\log N)$ sea exacto.
+
+\paragraph{Lectura e incertidumbre.}
+Un valor de $m$ cercano a $1$ es consistente con el término $N\log N$ dominante
+en el rango medido, pero no demuestra por sí solo la forma asintótica: el ajuste
+depende del rango de $N$, del costo de splatting y del número de re-inserciones
+perezosas. La desviación estándar de cada punto cuantifica el ruido de medición,
+no el error del modelo. Las corridas aisladas de gran tamaño ($N=10^6$ y
+$N=5\times 10^6$) se ejecutan manualmente (bandera \texttt{-{}-grande}) por su
+costo de tiempo y memoria; en esta máquina $N=5\times10^6$ usó del orden de
+$1\,\mathrm{GB}$ de RAM. Esos puntos se incorporan al mismo ajuste como
+mediciones de una sola repetición (\texttt{std}$=0$), por lo que pesan distinto
+que los puntos promediados.
+
+\paragraph{Reproducibilidad.}
+El script \texttt{tools/analisis\_argentine.py} regenera la figura
+\texttt{figures/benchmark\_escalabilidad.png} y el JSON con todos los datos
+crudos (\texttt{data/processed/analisis\_argentine.json}). Los números citados
+corresponden a una corrida concreta y no deben interpretarse como propiedades
+universales del código.
+
 \end{document}

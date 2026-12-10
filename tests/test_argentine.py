@@ -10,6 +10,8 @@ from argentine import (
     calcular_propiedades_efectivas,
     distancia_equilibrio,
     generar_agregado_monodisperso_jit,
+    generar_agregado_monodisperso_lazy_heap_jit,
+    LazyParentHeap,
     _splat_particle_jit,
     muestrear_esfera_unitaria,
     proponer_candidata,
@@ -175,3 +177,40 @@ def test_agregado_jit_50_sin_solapamientos():
             if dist < d0 - 1e-3:
                 solapamientos += 1
     assert solapamientos == 0
+
+
+def test_lazy_heap_extrae_padre_actualizado():
+    F = np.zeros((10, 10, 10), dtype=np.float64)
+    grid_pos = np.array([
+        [5.0, 5.0, 5.0],
+        [2.0, 2.0, 2.0],
+        [8.0, 8.0, 8.0],
+    ])
+    h, ng = 1.0, 10
+
+    heap = LazyParentHeap()
+    for p in (0, 1, 2):
+        heap.push_parent(p, 0.0)
+
+    # p0 sube a 5.0 y p2 a 2.5; p1 sigue en 0.0 (el mas vacio real).
+    F[5, 5, 5] = 5.0
+    F[8, 8, 8] = 2.5
+
+    assert heap.pop_best_parent(F, grid_pos, h, ng) == 1
+    assert heap.pop_best_parent(F, grid_pos, h, ng) == 2
+
+
+def test_lazy_heap_generador_smoke():
+    pos, _ = generar_agregado_monodisperso_lazy_heap_jit(
+        50, radio=0.5, L_box=15.0, n_intentos=32,
+    )
+    assert len(pos) == 50
+
+    d0, _ = distancia_equilibrio(0.5, 0.5, modelo="jkr")
+    solapamientos = 0
+    for i in range(len(pos)):
+        for j in range(i + 1, len(pos)):
+            if np.linalg.norm(pos[i] - pos[j]) < d0 - 1e-3:
+                solapamientos += 1
+    assert solapamientos == 0
+    assert np.all(pos >= 0.0) and np.all(pos <= 15.0)

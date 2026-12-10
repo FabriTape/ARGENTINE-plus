@@ -554,3 +554,206 @@ def generar_agregado_monodisperso_jit(N_particulas, radio=0.5, L_box=15.0,
             break
 
     return grid_pos[:grid_count], F
+
+
+# =============================================================================
+# 6. Seleccion O(log N) mediante Lazy Min-Heap
+# =============================================================================
+
+@njit
+def _heap_push_jit(heap_dens, heap_idxs, size, dens, p_idx):
+    """Inserta (dens, p_idx) en un min-heap plano y devuelve el nuevo tamano."""
+    i = size
+    heap_dens[i] = dens
+    heap_idxs[i] = p_idx
+
+    while i > 0:
+        padre = (i - 1) // 2
+        if heap_dens[i] < heap_dens[padre]:
+            tmp_d, tmp_idx = heap_dens[padre], heap_idxs[padre]
+            heap_dens[padre], heap_idxs[padre] = heap_dens[i], heap_idxs[i]
+            heap_dens[i], heap_idxs[i] = tmp_d, tmp_idx
+            i = padre
+        else:
+            break
+    return size + 1
+
+
+@njit
+def _heap_pop_jit(heap_dens, heap_idxs, size):
+    """Extrae el minimo de un min-heap plano y devuelve (dens, idx, nuevo_size)."""
+    if size == 0:
+        return -1.0, -1, size
+    min_dens, min_idx = heap_dens[0], heap_idxs[0]
+    heap_dens[0], heap_idxs[0] = heap_dens[size - 1], heap_idxs[size - 1]
+    nuevo_size = size - 1
+
+    i = 0
+    while True:
+        hijo_izq = 2 * i + 1
+        hijo_der = 2 * i + 2
+        mejor = i
+
+        if hijo_izq < nuevo_size and heap_dens[hijo_izq] < heap_dens[mejor]:
+            mejor = hijo_izq
+        if hijo_der < nuevo_size and heap_dens[hijo_der] < heap_dens[mejor]:
+            mejor = hijo_der
+
+        if mejor != i:
+            tmp_d, tmp_idx = heap_dens[i], heap_idxs[i]
+            heap_dens[i], heap_idxs[i] = heap_dens[mejor], heap_idxs[mejor]
+            heap_dens[mejor], heap_idxs[mejor] = tmp_d, tmp_idx
+            i = mejor
+        else:
+            break
+    return min_dens, min_idx, nuevo_size
+
+
+def generar_agregado_monodisperso_lazy_heap_jit(N_particulas, radio=0.5,
+                                                L_box=15.0, n_voxels=60,
+                                                sigma=0.5, n_intentos=32,
+                                                periodic=(False, False, False)):
+    """Motor monodisperso con seleccion de padre por Lazy Min-Heap.
+
+    La densidad del campo F solo crece al insertar particulas. El heap guarda
+    una densidad estimada; al extraer el minimo se compara con la densidad real
+    actual y, si subio, se reinserta actualizada (seleccion perezosa).
+    Devuelve (posiciones, F).
+    """
+    return _generar_lazy_heap_core(
+        N_particulas, radio, L_box, n_voxels, sigma, n_intentos, periodic
+    )
+
+
+@njit
+def _generar_lazy_heap_core(N_particulas, radio, L_box, n_voxels, sigma,
+                            n_intentos, periodic):
+    E_star = 70e9 / (2.0 * (1.0 - 0.17 ** 2))
+    R_star_m = (radio * radio) / (radio + radio) * 1e-6
+    delta_0 = (3.0 * R_star_m * (math.pi * 0.025 / E_star) ** 2) ** (1.0 / 3.0)
+    d0 = radio + radio - delta_0 * 1e6
+    h = L_box / n_voxels
+
+    L = np.array([L_box, L_box, L_box], dtype=np.float64)
+    L_cell = np.array(
+        [2.0 * radio * 1.5, 2.0 * radio * 1.5, 2.0 * radio * 1.5],
+        dtype=np.float64,
+    )
+    n_vec = np.floor(L / L_cell).astype(np.int32)
+    grid_d = L / n_vec
+    total_cells = int(n_vec[0] * n_vec[1] * n_vec[2])
+
+    grid_head = np.full(total_cells, -1, dtype=np.int32)
+    grid_next = np.full(N_particulas + 10, -1, dtype=np.int32)
+    grid_pos = np.zeros((N_particulas + 10, 3), dtype=np.float64)
+    grid_rad = np.zeros(N_particulas + 10, dtype=np.float64)
+    grid_count = 0
+    F = np.zeros((n_voxels, n_voxels, n_voxels), dtype=np.float64)
+
+    heap_dens = np.zeros(N_particulas * 10, dtype=np.float64)
+    heap_idxs = np.zeros(N_particulas * 10, dtype=np.int32)
+    heap_size = 0
+
+    centro = np.array([L_box / 2.0, L_box / 2.0, L_box / 2.0],
+                      dtype=np.float64)
+    grid_pos[0] = centro
+    grid_rad[0] = radio
+
+    ix = min(int(centro[0] / grid_d[0]), n_vec[0] - 1)
+    iy = min(int(centro[1] / grid_d[1]), n_vec[1] - 1)
+    iz = min(int(centro[2] / grid_d[2]), n_vec[2] - 1)
+    cell_id = int(ix + n_vec[0] * (iy + n_vec[1] * iz))
+    grid_head[cell_id] = 0
+    grid_count += 1
+
+    _splat_particle_jit(F, centro, radio, h, n_voxels, sigma, periodic, L)
+    heap_size = _heap_push_jit(heap_dens, heap_idxs, heap_size, 0.0, 0)
+
+    for step in range(1, N_particulas):
+        colocada = False
+        while not colocada and heap_size > 0:
+            dens_estimada, padre_elegido, heap_size = _heap_pop_jit(
+                heap_dens, heap_idxs, heap_size
+            )
+
+            pos_padre = grid_pos[padre_elegido]
+            v_ix = int(pos_padre[0] / h) % n_voxels
+            v_iy = int(pos_padre[1] / h) % n_voxels
+            v_iz = int(pos_padre[2] / h) % n_voxels
+            dens_real = F[v_ix, v_iy, v_iz]
+
+            if abs(dens_real - dens_estimada) > 1e-8:
+                heap_size = _heap_push_jit(
+                    heap_dens, heap_idxs, heap_size, dens_real, padre_elegido
+                )
+                continue
+
+            nueva_pos = _proponer_candidata_jit(
+                pos_padre, d0, F, h, n_voxels, grid_pos, grid_rad, grid_head,
+                grid_next, grid_d, n_vec, radio, padre_elegido, n_intentos,
+                periodic, L_box,
+            )
+
+            if nueva_pos[0] > -1e8:
+                p_idx_new = grid_count
+                grid_pos[p_idx_new] = nueva_pos
+                grid_rad[p_idx_new] = radio
+
+                c_ix = min(int(nueva_pos[0] / grid_d[0]), n_vec[0] - 1)
+                c_iy = min(int(nueva_pos[1] / grid_d[1]), n_vec[1] - 1)
+                c_iz = min(int(nueva_pos[2] / grid_d[2]), n_vec[2] - 1)
+                c_id = int(c_ix + n_vec[0] * (c_iy + n_vec[1] * c_iz))
+
+                grid_next[p_idx_new] = grid_head[c_id]
+                grid_head[c_id] = p_idx_new
+                grid_count += 1
+
+                _splat_particle_jit(F, nueva_pos, radio, h, n_voxels, sigma,
+                                    periodic, L)
+                heap_size = _heap_push_jit(
+                    heap_dens, heap_idxs, heap_size, dens_real, padre_elegido
+                )
+
+                v_ix_new = int(nueva_pos[0] / h) % n_voxels
+                v_iy_new = int(nueva_pos[1] / h) % n_voxels
+                v_iz_new = int(nueva_pos[2] / h) % n_voxels
+                heap_size = _heap_push_jit(
+                    heap_dens, heap_idxs, heap_size,
+                    F[v_ix_new, v_iy_new, v_iz_new], p_idx_new,
+                )
+                colocada = True
+
+        if not colocada:
+            break
+
+    return grid_pos[:grid_count], F
+
+
+class LazyParentHeap:
+    """Version pedagogica en Python puro del Lazy Min-Heap (con heapq)."""
+
+    def __init__(self):
+        import heapq
+
+        self._heapq = heapq
+        self.heap = []
+
+    def push_parent(self, p_idx, densidad):
+        self._heapq.heappush(self.heap, (densidad, p_idx))
+
+    def pop_best_parent(self, F, grid_pos, h, n_voxels):
+        while len(self.heap) > 0:
+            densidad_guardada, p_idx = self._heapq.heappop(self.heap)
+
+            pos_p = grid_pos[p_idx]
+            ix = int(pos_p[0] / h) % n_voxels
+            iy = int(pos_p[1] / h) % n_voxels
+            iz = int(pos_p[2] / h) % n_voxels
+            densidad_real = F[ix, iy, iz]
+
+            if np.isclose(densidad_real, densidad_guardada, atol=1e-8):
+                return p_idx
+
+            self._heapq.heappush(self.heap, (densidad_real, p_idx))
+
+        return None
