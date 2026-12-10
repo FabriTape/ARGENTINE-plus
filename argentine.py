@@ -6,6 +6,7 @@ posteriores; el historial de Git preserva las versiones anteriores.
 """
 
 import math
+import random
 from math import cbrt, pi
 
 import numpy as np
@@ -161,3 +162,143 @@ class LinkedCellGrid:
             delta_tol=float(delta_tol),
             periodic=periodic,
         )
+
+
+# =============================================================================
+# Campo continuo de densidad: splatting gaussiano truncado a 3 sigma
+# =============================================================================
+
+def splat_particle(F, pos, radius, h, ng, sigma, periodic=(True, True, False),
+                   L=(10.0, 10.0, 10.0)):
+    """Suma el aporte gaussiano 3D de una particula al campo F (ng x ng x ng).
+
+    El kernel se trunca en r_cut = 3*sigma. Con periodicidad se usa imagen
+    minima y se envuelven los indices de voxel con modulo ng.
+    """
+    x, y, z = pos
+    V = (4.0 / 3.0) * math.pi * (radius ** 3)
+
+    r_cut = 3.0 * sigma
+    r_cut2 = r_cut * r_cut
+    inv_2sigma2 = 1.0 / (2.0 * sigma * sigma)
+    pref = 1.0 / ((2.0 * math.pi * sigma * sigma) ** 1.5)
+
+    R_vox = int(math.ceil(r_cut / h))
+    ix = int(math.floor(x / h))
+    iy = int(math.floor(y / h))
+    iz = int(math.floor(z / h))
+
+    for a in range(-R_vox, R_vox + 1):
+        kx = ix + a
+        if not periodic[0]:
+            if kx < 0 or kx >= ng:
+                continue
+            kx_wrapped = kx
+        else:
+            kx_wrapped = kx % ng
+
+        for b in range(-R_vox, R_vox + 1):
+            ky = iy + b
+            if not periodic[1]:
+                if ky < 0 or ky >= ng:
+                    continue
+                ky_wrapped = ky
+            else:
+                ky_wrapped = ky % ng
+
+            for c in range(-R_vox, R_vox + 1):
+                kz = iz + c
+                if not periodic[2]:
+                    if kz < 0 or kz >= ng:
+                        continue
+                    kz_wrapped = kz
+                else:
+                    kz_wrapped = kz % ng
+
+                x_vox = (kx + 0.5) * h
+                y_vox = (ky + 0.5) * h
+                z_vox = (kz + 0.5) * h
+
+                dx = x_vox - x
+                dy = y_vox - y
+                dz = z_vox - z
+
+                if periodic[0]:
+                    if dx > L[0] * 0.5:
+                        dx -= L[0]
+                    elif dx < -L[0] * 0.5:
+                        dx += L[0]
+                if periodic[1]:
+                    if dy > L[1] * 0.5:
+                        dy -= L[1]
+                    elif dy < -L[1] * 0.5:
+                        dy += L[1]
+                if periodic[2]:
+                    if dz > L[2] * 0.5:
+                        dz -= L[2]
+                    elif dz < -L[2] * 0.5:
+                        dz += L[2]
+
+                dist2 = dx * dx + dy * dy + dz * dz
+                if dist2 <= r_cut2:
+                    F[kx_wrapped, ky_wrapped, kz_wrapped] += (
+                        V * pref * math.exp(-dist2 * inv_2sigma2)
+                    )
+
+
+def muestrear_esfera_unitaria():
+    """Vector unitario 3D uniforme (esfera de Arquimedes/Marsaglia).
+
+    z ~ U(-1, 1) y phi ~ U(0, 2*pi) evitan el sesgo polar de muestrear
+    theta y phi de forma uniforme.
+    """
+    z = random.uniform(-1.0, 1.0)
+    phi = random.uniform(0.0, 2.0 * math.pi)
+    r_perp = math.sqrt(1.0 - z * z)
+    return np.array(
+        [r_perp * math.cos(phi), r_perp * math.sin(phi), z],
+        dtype=np.float64,
+    )
+
+
+def proponer_candidata(padre_pos, d0, F, h, ng, grid, rad_cand, padre_idx=-1,
+                       n_intentos=16, periodic=(True, True, False),
+                       L=(10.0, 10.0, 10.0)):
+    """Elige la posicion candidata libre de menor densidad local.
+
+    Prueba hasta n_intentos direcciones sobre la esfera de contacto del padre
+    (radio d0). Descarta las que solapan y, entre las libres, devuelve la de
+    menor valor en el campo F. Devuelve None si ninguna quedo libre.
+    """
+    mejor_pos = None
+    min_densidad = float("inf")
+
+    for _ in range(n_intentos):
+        u = muestrear_esfera_unitaria()
+        pos_propuesta = padre_pos + d0 * u
+
+        # Envoltura o descarte por frontera.
+        fuera = False
+        for k in range(3):
+            if periodic[k]:
+                pos_propuesta[k] = pos_propuesta[k] % L[k]
+            elif pos_propuesta[k] < 0.0 or pos_propuesta[k] > L[k]:
+                fuera = True
+                break
+        if fuera:
+            continue
+
+        if grid.check_overlap(pos_propuesta, rad_cand, parent_idx=padre_idx,
+                              delta_tol=1e-4, periodic=periodic):
+            continue
+
+        ix = int(math.floor(pos_propuesta[0] / h)) % ng
+        iy = int(math.floor(pos_propuesta[1] / h)) % ng
+        iz = int(math.floor(pos_propuesta[2] / h)) % ng
+
+        densidad_local = F[ix, iy, iz]
+        if densidad_local < min_densidad:
+            min_densidad = densidad_local
+            mejor_pos = pos_propuesta
+
+    return mejor_pos

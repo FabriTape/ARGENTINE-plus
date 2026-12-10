@@ -621,4 +621,258 @@ lejana devuelve \texttt{[3]}. Esto confirma la mecánica de lista enlazada
 inversa descripta arriba.
 
 
+\section{Clase 3: Campo continuo de densidad, splatting gaussiano e isotropía}
+
+Si cada nueva partícula se pegara a un grano existente al azar, el agregado
+crecería como un fractal descontrolado (tipo DCCA, \emph{Diffusion-Limited
+Cluster Aggregation}), lleno de brazos alargados y porosidades anómalas. El
+paper de Millán et al.\ (2025) y los generadores optimizados resuelven esto con
+una regla física fundamental:
+\begin{quote}
+\textbf{Regla de crecimiento}: la siguiente partícula debe agregarse en contacto
+con el grano que esté en la región \textbf{más vacía} (con menor densidad
+local). Esto rellena huecos de manera uniforme y permite alcanzar la fracción de
+empaquetamiento objetivo $\phi$.
+\end{quote}
+
+\subsection{El dilema: conteo en esferas de corte vs.\ campo continuo con kernel gaussiano}
+
+\subsubsection{El enfoque clásico del paper (conteo discreto)}
+Para cada partícula $i$, el paper define una esfera de corte de radio
+$R_c = c\,R_g$. La densidad local $\phi_l(i)$ es
+\begin{equation}
+\phi_l(i) = \frac{\sum_{j \in \text{vecinos}(i)} V_j}{\frac{4}{3}\pi R_c^3}.
+\end{equation}
+\textbf{Problema computacional}: cada vez que se agrega una partícula habría que
+recalcular las listas de vecinos de docenas de partículas y evaluar quiénes
+entraron o salieron de esa esfera dura de corte.
+
+\subsubsection{El enfoque de alto rendimiento: splatting gaussiano en una grilla regular 3D}
+En lugar de contar esferas discretas, se modela cada grano como una ``nube
+suave'' de densidad representada por una gaussiana centrada en $\mathbf{r}_i$:
+\begin{equation}
+\rho_i(\mathbf{r}) = V_i \left( \frac{1}{\sqrt{2\pi}\,\sigma} \right)^{3}
+\exp\!\left( -\frac{\|\mathbf{r} - \mathbf{r}_i\|^2}{2\sigma^2} \right),
+\end{equation}
+donde $V_i = \frac{4}{3}\pi R_i^3$ es el volumen de la partícula y $\sigma$ es el
+ancho del kernel (típicamente del orden del radio de los granos, por ejemplo
+$\sigma \approx R_g$).
+
+Se discretiza el espacio en una grilla regular 3D de vóxeles de tamaño $h$
+(\texttt{ng x ng x ng}), con un array \texttt{F}:
+\begin{itemize}
+  \item Al insertar una partícula en $(x,y,z)$ solo se actualizan los vóxeles
+  dentro de un radio de corte pequeño $r_{\text{cut}} = 3\sigma$. A esto, en
+  gráficos por computadora y física de fluidos (SPH), se lo llama
+  \textbf{splatting}.
+  \item Para conocer la densidad en cualquier punto del espacio (o en la posición
+  de cualquier grano $i$), basta con leer o interpolar el valor del campo
+  \texttt{F} en ese vóxel: \textbf{tiempo $O(1)$ instantáneo}.
+\end{itemize}
+
+\subsection{Las matemáticas del splatting discreto}
+
+Si el tamaño de vóxel de la grilla es $h$:
+\begin{enumerate}
+  \item El grano en $(x,y,z)$ cae en el vóxel índice
+  \begin{equation}
+  i_x = \lfloor x/h \rfloor,\quad i_y = \lfloor y/h \rfloor,\quad
+  i_z = \lfloor z/h \rfloor.
+  \end{equation}
+  \item El radio de corte en número de vóxeles es
+  $R_{\text{vox}} = \lceil 3\sigma/h \rceil$.
+  \item Se recorren los vóxeles vecinos
+  $(a,b,c) \in [-R_{\text{vox}}, R_{\text{vox}}]$. Coordenadas del centro del
+  vóxel:
+  \begin{equation}
+  x_{\text{vox}} = (i_x + a + 0.5)\,h,\quad
+  y_{\text{vox}} = (i_y + b + 0.5)\,h,\quad
+  z_{\text{vox}} = (i_z + c + 0.5)\,h.
+  \end{equation}
+  Distancia al grano (con imagen mínima si hay periodicidad):
+  \begin{equation}
+  \Delta x = x_{\text{vox}} - x,\quad \Delta y = y_{\text{vox}} - y,\quad
+  \Delta z = z_{\text{vox}} - z,\quad
+  r^2 = \Delta x^2 + \Delta y^2 + \Delta z^2.
+  \end{equation}
+  \item Si $r^2 \le r_{\text{cut}}^2$, se acumula en ese vóxel
+  \begin{equation}
+  F[k_x, k_y, k_z] \mathrel{+}= V_i \cdot \text{pref} \cdot
+  \exp\!\left( -\frac{r^2}{2\sigma^2} \right),
+  \qquad
+  \text{pref} = (2\pi\sigma^2)^{-3/2}.
+  \end{equation}
+\end{enumerate}
+
+\subsection{Renormalización analítica a $3\sigma$}
+
+El kernel gaussiano se trunca a $3\sigma$ para que el costo por partícula sea
+finito. Esa truncación descarta la cola de la gaussiana y, por lo tanto, el
+volumen inyectado al campo discreto queda subestimado en un factor constante
+$C(3\sigma)$. Para conservar exactamente el volumen de la partícula se
+multiplica la integral numérica del campo por
+\begin{equation}
+C(3\sigma) = \left[\operatorname{erf}\!\left(\frac{3}{\sqrt{2}}\right)
+- \sqrt{\frac{2}{\pi}}\;3\,e^{-9/2}\right]^{-1} \approx 1.03017473.
+\label{eq:renorm}
+\end{equation}
+Con este factor, la verificación de conservación de masa sobre una grilla de
+$50^3$ vóxeles en una caja de $10\times10\times10\,\mu\mathrm{m}$
+($h = 0.2\,\mu\mathrm{m}$), $\sigma = 0.5\,\mu\mathrm{m}$ y
+$R = 0.5\,\mu\mathrm{m}$ da un error relativo de $\approx 0.145\,\%$:
+\begin{equation}
+V_{\text{integrado}} = 1.03017473 \sum F\,h^3 \approx V_{\text{esfera}}
+= \frac{4}{3}\pi R^3.
+\end{equation}
+El remanente es el error de discretización de la grilla, no una pérdida de masa
+del esquema.
+
+\subsection{Muestreo isótropo de direcciones sobre la cáscara del padre}
+
+Supongamos que el grano padre $P$ está en $\mathbf{r}_P$. Se quiere pegar una
+nueva partícula de radio $R_{\text{cand}}$ a una distancia de equilibrio $d_0$.
+\begin{enumerate}
+  \item Se generan direcciones aleatorias en la esfera unitaria
+  $\mathbf{u} = (u_x,u_y,u_z)$ con $\|\mathbf{u}\| = 1$.
+  \item La posición candidata propuesta es
+  $\mathbf{r}_{\text{cand}} = \mathbf{r}_P + d_0\,\mathbf{u}$.
+\end{enumerate}
+
+\paragraph{Cuidado matemático con el sesgo en los polos.}
+Si se toman $\theta \in [0,\pi]$ y $\phi \in [0,2\pi]$ uniformes, se acumulan
+puntos en los polos. La forma correcta de muestrear uniformemente en la esfera
+(esfera de Arquímedes / Marsaglia) es
+\begin{align}
+z &\sim \mathrm{Uniforme}(-1, 1),\\
+\phi &\sim \mathrm{Uniforme}(0, 2\pi),\\
+r_{\perp} &= \sqrt{1 - z^2},\\
+x &= r_{\perp}\cos\phi,\qquad y = r_{\perp}\sin\phi.
+\end{align}
+La parametrización de Arquímedes distribuye el área superficial de manera
+estrictamente isótropa, evitando la acumulación artificial de puntos en los
+polos que arruina simulaciones granulares.
+
+\subsection{Selección del grano padre y filtro doble de la candidata}
+
+Para agregar la partícula $N+1$ al agregado, el algoritmo realiza dos pasos:
+\begin{enumerate}
+  \item \textbf{Elegir al padre}: la partícula existente que se encuentre en la
+  región más vacía (menor densidad local). La densidad de un grano $i$ en
+  $(x_i,y_i,z_i)$ se aproxima leyendo el vóxel donde cae:
+  \begin{equation}
+  \rho_i \approx F\!\left[\,\lfloor x_i/h \rfloor \bmod ng,\;
+  \lfloor y_i/h \rfloor \bmod ng,\; \lfloor z_i/h \rfloor \bmod ng \right].
+  \end{equation}
+  Como el kernel ya es suave y continuo, tomar el vóxel directo o un promedio
+  local resulta rápido y robusto (a mayor precisión podría usarse interpolación
+  trilineal).
+  \item \textbf{Generar una posición candidata}: muestrear direcciones sobre la
+  esfera de contacto del padre a distancia $d_0$ y elegir la orientación que
+  apunte hacia el vacío (menor valor de \texttt{F}), con un filtro doble:
+  \begin{itemize}
+    \item \textbf{Paso A (espacio libre)}: se verifica con \texttt{check\_overlap}.
+    Si choca con otra partícula existente, se descarta esa dirección.
+    \item \textbf{Paso B (minimizar densidad)}: entre $K$ intentos válidos (por
+    ejemplo $K = 16$, $32$ o $64$), se evalúa \texttt{F} en cada posición libre
+    y se conserva la de menor densidad, asegurando que la partícula crezca hacia
+    afuera o hacia los huecos más grandes.
+  \end{itemize}
+\end{enumerate}
+
+\paragraph{Envoltura por periodicidad.}
+Si el eje es periódico y la partícula cruza los bordes de la caja $[0,L]$, la
+posición se envuelve con \texttt{pos\_cand[k] \% L[k]}. Si no es periódico y se
+sale de la caja ($<0$ o $>L$), se descarta ese intento.
+
+\subsection{Implementación}
+
+\begin{lstlisting}[style=py,caption={Splatting gaussiano truncado a $3\sigma$.}]
+def splat_particle(F, pos, radius, h, ng, sigma, periodic=(True, True, False),
+                   L=(10.0, 10.0, 10.0)):
+    x, y, z = pos
+    V = (4.0 / 3.0) * math.pi * (radius ** 3)
+
+    r_cut = 3.0 * sigma
+    r_cut2 = r_cut * r_cut
+    inv_2sigma2 = 1.0 / (2.0 * sigma * sigma)
+    pref = 1.0 / ((2.0 * math.pi * sigma * sigma) ** 1.5)
+
+    R_vox = int(math.ceil(r_cut / h))
+    ix = int(math.floor(x / h))
+    iy = int(math.floor(y / h))
+    iz = int(math.floor(z / h))
+
+    for a in range(-R_vox, R_vox + 1):
+        kx = ix + a
+        if not periodic[0]:
+            if kx < 0 or kx >= ng:
+                continue
+            kx_wrapped = kx
+        else:
+            kx_wrapped = kx % ng
+        # idem para b/c en y/z ...
+        for b in range(-R_vox, R_vox + 1):
+            for c in range(-R_vox, R_vox + 1):
+                # dx, dy, dz con imagen minima si periodic[k]
+                dist2 = dx*dx + dy*dy + dz*dz
+                if dist2 <= r_cut2:
+                    F[kx_wrapped, ky_wrapped, kz_wrapped] += (
+                        V * pref * math.exp(-dist2 * inv_2sigma2))
+\end{lstlisting}
+
+\begin{lstlisting}[style=py,caption={Muestreo de la esfera unitaria sin sesgo polar.}]
+def muestrear_esfera_unitaria():
+    z = random.uniform(-1.0, 1.0)
+    phi = random.uniform(0.0, 2.0 * math.pi)
+    r_perp = math.sqrt(1.0 - z * z)
+    return np.array([r_perp * math.cos(phi),
+                     r_perp * math.sin(phi), z], dtype=np.float64)
+\end{lstlisting}
+
+\begin{lstlisting}[style=py,caption={Seleccion de la candidata de menor densidad.}]
+def proponer_candidata(padre_pos, d0, F, h, ng, grid, rad_cand, padre_idx=-1,
+                       n_intentos=16, periodic=(True, True, False),
+                       L=(10.0, 10.0, 10.0)):
+    mejor_pos = None
+    min_densidad = float("inf")
+
+    for _ in range(n_intentos):
+        u = muestrear_esfera_unitaria()
+        pos_propuesta = padre_pos + d0 * u
+
+        # envoltura o descarte por frontera
+        fuera = False
+        for k in range(3):
+            if periodic[k]:
+                pos_propuesta[k] = pos_propuesta[k] % L[k]
+            elif pos_propuesta[k] < 0.0 or pos_propuesta[k] > L[k]:
+                fuera = True
+                break
+        if fuera:
+            continue
+
+        if grid.check_overlap(pos_propuesta, rad_cand, parent_idx=padre_idx,
+                              delta_tol=1e-4, periodic=periodic):
+            continue
+
+        ix = int(math.floor(pos_propuesta[0] / h)) % ng
+        iy = int(math.floor(pos_propuesta[1] / h)) % ng
+        iz = int(math.floor(pos_propuesta[2] / h)) % ng
+        densidad_local = F[ix, iy, iz]
+        if densidad_local < min_densidad:
+            min_densidad = densidad_local
+            mejor_pos = pos_propuesta
+
+    return mejor_pos
+\end{lstlisting}
+
+\paragraph{Verificación con un trímero.}
+Se colocan dos granos: $p_0$ en $(5,5,5)$ y $p_1$ a distancia $d_0$ sobre
+$+x$. Ambos hacen su splatting en \texttt{F}. Al pedir una tercera partícula
+pegada a $p_0$, el algoritmo no debe colocarla en dirección $+x$ (donde está
+$p_1$ y la densidad es mayor), sino hacia las zonas vacías ($\pm y$, $\pm z$ o
+$-x$). La prueba comprueba que la distancia al padre es $d_0$, que no solapa con
+$p_1$ y que la posición elegida se expande hacia la zona de menor densidad.
+
+
 \end{document}

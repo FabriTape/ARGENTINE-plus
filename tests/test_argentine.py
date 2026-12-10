@@ -1,11 +1,17 @@
 import math
 
+import numpy as np
+
 from argentine import (
     Y,
     NU,
     GAMMA,
+    LinkedCellGrid,
     calcular_propiedades_efectivas,
     distancia_equilibrio,
+    muestrear_esfera_unitaria,
+    proponer_candidata,
+    splat_particle,
 )
 
 
@@ -33,10 +39,6 @@ def test_distancia_equilibrio_dmt_mayor_que_jkr():
     # DMT usa k=9 > 3 => mayor solapamiento y menor distancia centro-centro.
     assert delta0_dmt > delta0_jkr
     assert d0_dmt < d0_jkr
-
-import numpy as np
-
-from argentine import LinkedCellGrid, _coord_to_cell_jit
 
 
 def test_linked_cell_insercion_lifo():
@@ -89,3 +91,56 @@ def test_check_overlap_tres_casos():
         delta_tol=delta0 + 1e-6, periodic=(True, True, True)
     )
     assert en_contacto is False
+
+
+def test_splat_conserva_volumen_renormalizado():
+    # C(3*sigma) = [erf(3/sqrt(2)) - sqrt(2/pi)*3*exp(-9/2)]^-1 = 1.03017473
+    ng, L, sigma, radius = 50, 10.0, 0.5, 0.5
+    h = L / ng
+    F = np.zeros((ng, ng, ng), dtype=np.float64)
+    splat_particle(
+        F, np.array([5.0, 5.0, 5.0]), radius, h, ng, sigma,
+        periodic=(True, True, True), L=(L, L, L),
+    )
+    v_esfera = (4.0 / 3.0) * math.pi * radius**3
+    v_integrado = 1.03017473 * np.sum(F) * h**3
+    assert abs(v_integrado - v_esfera) / v_esfera < 0.02
+
+
+def test_muestreo_esfera_unitaria():
+    dirs = np.array([muestrear_esfera_unitaria() for _ in range(1000)])
+    normas = np.linalg.norm(dirs, axis=1)
+    assert np.allclose(normas, 1.0)
+    # Componentes acotadas a [-1, 1].
+    assert np.all(np.abs(dirs) <= 1.0 + 1e-12)
+
+
+def test_trimetro_guiado_por_densidad():
+    import random
+
+    random.seed(0)
+    L, ng, sigma = 10.0, 50, 0.5
+    h = L / ng
+    grid = LinkedCellGrid((L, L, L), cell_size=2.0, max_particles=100)
+    F = np.zeros((ng, ng, ng), dtype=np.float64)
+
+    pos0 = np.array([5.0, 5.0, 5.0])
+    p0 = grid.insert_particle(pos0, 0.5)
+    splat_particle(F, pos0, 0.5, h, ng, sigma, periodic=(False, False, False),
+                   L=(L, L, L))
+
+    d0, _ = distancia_equilibrio(0.5, 0.5, modelo="jkr")
+    pos1 = np.array([5.0 + d0, 5.0, 5.0])
+    grid.insert_particle(pos1, 0.5)
+    splat_particle(F, pos1, 0.5, h, ng, sigma, periodic=(False, False, False),
+                   L=(L, L, L))
+
+    cand = proponer_candidata(pos0, d0, F, h, ng, grid, 0.5, padre_idx=p0,
+                              n_intentos=64, periodic=(False, False, False),
+                              L=(L, L, L))
+
+    assert cand is not None
+    assert math.isclose(np.linalg.norm(cand - pos0), d0, rel_tol=1e-4)
+    assert np.linalg.norm(cand - pos1) >= d0 - 1e-4
+    # Crecimiento hacia la zona vacia (-X), no hacia la vecina p1 (+X).
+    assert cand[0] < pos0[0]
