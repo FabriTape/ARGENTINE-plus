@@ -76,7 +76,7 @@
 \maketitle
 
 \begin{abstract}
-Este documento constituye el apunte teórico-matemático de referencia del motor \textbf{ARGENTINE+}, diseñado para la construcción estática y reproducible de agregados granulares cohesivos monodispersos, bidispersos y polidispersos continuos, aptos para inicializar simulaciones dinámicas de elementos discretos (DEM/LAMMPS) en regímenes de alta porosidad. Se desarrollan desde primeros principios la mecánica de contacto adhesivo (JKR/DMT) y su relajación viscoelástica no lineal (JKR--Brilliantov) frente al truncamiento decimal; la estadística de leyes de Pareto truncadas y propagación de errores finitos en función de $N$; el campo continuo de densidad por \emph{splatting} gaussiano dependiente de la escala ($\sigma_i = \csig r_i$); el muestreo isotrópico sobre $S^2$ con selección de Boltzmann; las estructuras de datos de acceso constante y cola de prioridad perezosa (\emph{Lazy Min-Heap}) junto con su modelo empírico de escalamiento temporal; el tratamiento de fronteras esféricas mediante \emph{ghost grains} y diagnósticos radiales exactos; y, finalmente, la topología de la red de contactos y la formulación geométrica del rodamiento tangencial para controlar el número de coordinación.
+Este documento constituye el apunte teórico-matemático de referencia del motor \textbf{ARGENTINE+}, diseñado para la construcción estática y reproducible de agregados granulares cohesivos monodispersos, bidispersos y polidispersos continuos, aptos para inicializar simulaciones dinámicas de elementos discretos (DEM/LAMMPS) en regímenes de alta porosidad. Se desarrollan desde primeros principios la mecánica de contacto adhesivo (JKR/DMT) y su relajación viscoelástica no lineal (JKR--Brilliantov) frente al truncamiento decimal; la estadística de leyes de Pareto truncadas y propagación de errores finitos en función de $N$; el campo continuo de densidad por \emph{splatting} gaussiano dependiente de la escala ($\sigma_i = \csig r_i$ y su generalización en cuadratura $\sigma(r) = \sqrt{(ar)^2 + b^2}$); el muestreo isotrópico sobre $S^2$ con selección de Boltzmann; las estructuras de datos de acceso constante, cola perezosa (\emph{Lazy Min-Heap} y \emph{Bucket Queue}) junto con su modelo empírico de escalamiento temporal; el tratamiento de fronteras esféricas mediante \emph{ghost grains} y diagnósticos radiales exactos; la topología de la red de contactos y el rodamiento tangencial; y, finalmente, la formulación unificada del motor generalizado en coordenadas fraccionarias $\vect{s}$ sobre dominios afines $H$ con condiciones periódicas arbitrarias, grilla jerárquica por octavas, factorización de Cholesky y exportación QR triclínica.
 \end{abstract}
 
 \chapter*{Convenciones metodológicas y notación}
@@ -89,13 +89,13 @@ Para preservar el rigor epistemológico del apunte, se distingue explícitamente
   \item \textbf{Hipótesis o extensión propuesta}: mecanismos explicativos aún no probados en múltiples semillas o formulaciones matemáticas (como el rodamiento geométrico del Capítulo~\ref{ch:contactos}) que aún no han sido integradas al motor de producción.
 \end{enumerate}
 
-La Tabla~\ref{tab:notacion} resume los símbolos unificados utilizados de forma consistente a lo largo de los ocho capítulos.
+La Tabla~\ref{tab:notacion} resume los símbolos unificados utilizados de forma consistente a lo largo de los nueve capítulos.
 
 \begin{table}[htbp]
 \centering
 \small
 \setlength{\tabcolsep}{4pt}
-\caption{Tabla de notación unificada empleada en los ocho capítulos.}
+\caption{Tabla de notación unificada empleada en los nueve capítulos.}
 \label{tab:notacion}
 \begin{tabular}{p{6.6cm}lp{5.8cm}}
 \toprule
@@ -109,7 +109,8 @@ Propiedades de sílice (Young, Poisson, sup., densidad) & $Y$, $\nu$, $\gamma$, 
 Propiedades efectivas del par en contacto & $E^*$, $R^*$, $m^*$ & SI ($\mathrm{Pa}$, $\mathrm{m}$, $\mathrm{kg}$) \\
 Radio de contacto, solapamiento y distancia de equilibrio & $a_0$, $\delta_0$, $d_0$ & SI en derivación; $\mu\mathrm{m}$ en geometría \\
 Constante adhesiva y constante de material & $k \in \{3,9\}$, $\Cmat$ & $k=3$ (JKR), $k=9$ (DMT); $[\Cmat]=\mathrm{m}^2$ \\
-Ancho de kernel, factor proporcional y paso de vóxel & $\sigma_i = \csig r_i$, $\csig$, $h$ & $\sigma_i, h$ en $\mu\mathrm{m}$; $\csig$ adimensional \\
+Ancho de kernel, parámetros en cuadratura y paso de vóxel & $\sigma(r) = \sqrt{(ar)^2+b^2}$, $\csig$, $h_{\perp,k}$ & $\sigma, b, h_\perp$ en $\mu\mathrm{m}$; $a, \csig$ adim. \\
+Matriz de celda afín, coordenadas fraccionarias y alturas & $H$, $\vect{s} = H^{-1}\vect{r}$, $H_{\perp,k}$ & $\vect{s} \in [0,1)^3$; $H, H_\perp$ en $\mu\mathrm{m}$ \\
 Campo continuo de densidad y temperatura de Boltzmann & $F(\vect{x})$, $\rho_i$, $T$ & adimensional (fracción volumétrica) \\
 Número de coordinación individual y medio & $Z$, $\langle Z \rangle$, $\langle Z_s \rangle$, $\langle Z_\ell \rangle$ & adimensional (pares $ss, \ell\ell, s\ell$) \\
 Cobertura superficial y radio de \emph{ghost grains} & $\eta$, $r_g$, $\Rshell$ & $\eta \in (0,1]$; $\Rshell = \Ragg + r_g$ \\
@@ -128,6 +129,7 @@ Cobertura superficial y radio de \emph{ghost grains} & $\eta$, $r_g$, $\Rshell$ 
 \input{secciones/06_estructuras_espaciales_escalamiento}
 \input{secciones/07_fronteras_ghosts_perfiles_radiales}
 \input{secciones/08_red_contactos_coordinacion}
+\input{secciones/09_motor_general_coordenadas_s}
 
 % --- Apéndice y referencias ---
 \appendix

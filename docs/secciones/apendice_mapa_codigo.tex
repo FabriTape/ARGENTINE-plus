@@ -1,7 +1,7 @@
 \chapter{Correspondencia con módulos y datos del repositorio}
 \label{app:mapa_codigo}
 
-Este apéndice enlaza de manera sucinta los modelos teóricos y datos numéricos presentados en los Capítulos~\ref{ch:contacto}--\ref{ch:contactos} con los archivos reproducibles del repositorio \texttt{ARGENTINE-plus}.
+Este apéndice enlaza de manera sucinta los modelos teóricos y datos numéricos presentados en los Capítulos~\ref{ch:contacto}--\ref{ch:motor_general} con los archivos reproducibles del repositorio \texttt{ARGENTINE-plus}.
 
 \begin{table}[htbp]
 \centering
@@ -29,6 +29,8 @@ Cap. & Archivo / módulo & Función principal y datos asociados \\
 7 & \nolinkurl{generador.py}, \nolinkurl{clase_02_ensamblaje_continuo.py} & \nolinkurl{generar_ghost_grains_esfera} (Fibonacci), \emph{ghosts} dinámicos y \nolinkurl{pos_aleatoria} ($r = r_0 u^{1/3}$). \\
 7 & \nolinkurl{grafico_phi.py}, \nolinkurl{graficos_poli.py} & \nolinkurl{_acumulada_geometrica_jit} (lente esférica exacta), \nolinkurl{diagnostico_acumulativo} y ajuste lineal de \emph{bulk}. \\
 8 & \nolinkurl{grafico_phi.py}, \nolinkurl{graficos_poli.py} & \nolinkurl{analisis_coordinacion}, \nolinkurl{analisis_coordinacion_poli} (\texttt{cKDTree}) y \nolinkurl{conectividad_esqueleto_grande}. \\
+9 & \nolinkurl{aggregate_builder.py} & Motor general en $\vect{s}$ (\nolinkurl{generar_agregado_general}), \nolinkurl{sigma_opt_params} ($\sigma=\sqrt{(ar)^2+b^2}$), \nolinkurl{HierarchicalLinkedCellH}, \nolinkurl{descomponer_metrica_cholesky}, \nolinkurl{qr_triclinica} y \emph{Bucket Queue} $O(1)$. \\
+9 & \nolinkurl{graficos_general.py}, \nolinkurl{TUI.py} & Diagnóstico homotético $\Omega(\lambda)$, vecinos MIC y $g(r)$ vía \texttt{freud}, interfaz Textual y exportación LAMMPS (\texttt{units micro}). \\
 \bottomrule
 \end{tabular}
 \end{table}
