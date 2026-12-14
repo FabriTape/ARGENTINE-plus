@@ -87,7 +87,7 @@ Desde el punto de vista geométrico y algorítmico, el \textbf{orden de inserci�
   \item \textbf{Orden creciente (\emph{smallest-first}) y orden aleatorio} (\emph{análisis teórico; sin corrida guardada en \texttt{data/processed/}}): insertar primero granos diminutos produce una espuma densa de poros de escala $\sim r_{\min}$ donde los granos grandes tardíos no caben en ningún intersticio interior y quedan confinados a la periferia o rechazados tras vaciar repetidamente el heap; el orden aleatorio intercala granos grandes en un medio parcialmente ocupado, disparando reconstrucciones repetidas del heap (\emph{reseed}) y una explosión combinatoria de reintentos $O(N)$ por grano rechazado.
 \end{itemize}
 
-\section{Modelo de escalamiento temporal $t(N)$ y jerarquía de cómputo}
+\section{Modelo de escalamiento temporal \texorpdfstring{$t(N)$}{t(N)} y jerarquía de cómputo}
 \label{sec:modelo_escalamiento}
 
 La arquitectura separa la capa de coordinación en Python de la capa de ejecución intensiva compilada a código máquina mediante Numba (\texttt{@njit}), eliminando la sobrecarga por escalar del intérprete y de creación de sub-arreglos temporales. El micro-benchmark de \texttt{coord\_to\_cell} (\texttt{data/processed/analisis\_argentine.json}, $N = 10^{6}$, 3 repeticiones; Figura~\ref{fig:bench_coord}) confirma una aceleración de $151\times$ del bucle JIT escalar ($6.41 \pm 0.48\,\mathrm{ms}$) frente al bucle Python$\to$JIT ($968.7 \pm 3.6\,\mathrm{ms}$), $18.9\times$ frente al JIT con temporales \texttt{Array[3]} ($120.9 \pm 1.2\,\mathrm{ms}$) y $4.65\times$ frente a NumPy vectorial puro ($29.8 \pm 2.2\,\mathrm{ms}$).
