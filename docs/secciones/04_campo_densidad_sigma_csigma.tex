@@ -1,4 +1,4 @@
-\chapter{Campo continuo de densidad: dependencia de $\sigma$, $\csig$ y compromisos físicos y computacionales}
+\chapter{Campo continuo de densidad: dependencia de \texorpdfstring{$\sigma$}{sigma}, \texorpdfstring{$\csig$}{csig} y compromisos físicos y computacionales}
 \label{ch:campo_densidad}
 
 Para construir agregados cohesivos espacialmente homogéneos sin derivar en estructuras fractales tipo difusión--agregación (DLCA), la regla rectora del algoritmo consiste en adherir cada nuevo grano en la vecindad del grano existente situado en la región más vacía (Millán et al., 2025). La manera en que se define y evalúa esa ``densidad local'' constituye la decisión de diseño más sensible del motor: determina simultáneamente la morfología física del empaquetamiento (mezcla inter-especies frente a segregación) y más del $80\,\%$ del tiempo total de cómputo.
@@ -24,7 +24,7 @@ En \textbf{ARGENTINE+} se sustituye la función escalón de~\eqref{eq:conteo_dis
 \end{equation}
 Esta representación desacopla las operaciones: insertar un grano actualiza únicamente los vóxeles dentro de su soporte local $3\sigma_i$, mientras que consultar la densidad local de cualquier punto $\vect{x}$ se reduce a una lectura $O(1)$ en la grilla $F[\lfloor x/h\rfloor, \lfloor y/h\rfloor, \lfloor z/h\rfloor]$.
 
-\section{Derivación analítica del factor de renormalización $C(3\sigma)$}
+\section{Derivación analítica del factor de renormalización \texorpdfstring{$C(3\sigma)$}{C(3sigma)}}
 \label{sec:derivacion_C3sigma}
 
 La truncación del kernel a $r_{\mathrm{cut}} = 3\sigma$ es imprescindible para mantener soporte compacto, pero recorta la cola de la gaussiana tridimensional y subestima sistemáticamente el volumen inyectado si no se renormaliza.
@@ -74,7 +74,7 @@ Evaluando numéricamente: $\erf(3/\sqrt{2}) \approx 0.9973002039$ y $3\sqrt{2/\p
 \paragraph{Verificación numérica de conservación de volumen.}
 Al integrar sobre la grilla discreta, $V_{\mathrm{int}} = h^{3}\sum_{i,j,k} F_{ijk}$, el error residual respecto del volumen geométrico exacto $\sum v_i$ refleja únicamente la discretización de paso $h$: en la prueba monodispersa ($50^{3}$ vóxeles, $h = 0.2\,\mu\mathrm{m}$, $\sigma = R = 0.5\,\mu\mathrm{m}$, \texttt{tests/test\_argentine.py}) el error relativo es $0.145\,\%$; en la corrida bidispersa de producción ($\Ragg = 40\,\mu\mathrm{m}$, $\csig = 1.25$, $h = 0.2004\,\mu\mathrm{m}$, $N = 177\,710$, \texttt{notes/verificacion\_bisdisperso.md}) se mide $V_{\mathrm{int}}/V_{\mathrm{teo}} = 0.9999958$ (error de $4.2\times 10^{-6}$).
 
-\section{Problemas físicos de $\sigma$ global frente al kernel proporcional $\sigma_i = \csig r_i$}
+\section{Problemas físicos de \texorpdfstring{$\sigma$}{sigma} global frente al kernel proporcional \texorpdfstring{$\sigma_i = \csig r_i$}{sigma\_i = csig r\_i}}
 \label{sec:sigma_global_vs_proporcional}
 
 Considérese un agregado bidisperso o polidisperso donde coexisten granos pequeños ($r_s = 0.4\,\mu\mathrm{m}$) y grandes ($r_\ell = 1.6\,\mu\mathrm{m}$, relación de radios $4:1$ y de volúmenes $64:1$). Si se utiliza un ancho de kernel \textbf{global} fijo $\sigma = \text{cte.}$, la auto-contribución de un grano en su propio centro escala como
@@ -126,7 +126,7 @@ $10^{5}$  & $\sigma_i = 1.5\,r_i$ & $0.1785$ & $0.1921$ & $0.3705$ & $8561$ & $2
 \end{tabular}
 \end{table}
 
-\section{Compromiso físico de $\csig$: barrido paramétrico y elección de producción}
+\section{Compromiso físico de \texorpdfstring{$\csig$}{csig}: barrido paramétrico y elección de producción}
 \label{sec:barrido_csigma}
 
 Un valor demasiado pequeño de $\csig$ vuelve el campo $F$ discreto y sub-resuelto en la grilla (la resolución en vóxeles del grano chico es $s_s = \sigma_s/h = 2\csig$, llegando a $s_s = 1.0$ vóxel en $\csig = 0.50$) y desencadena segregación; un valor demasiado grande borra la resolución de poros locales, genera repulsión de largo alcance en la Fase~1 que empuja los granos grandes hacia la frontera del agregado (vaciando el \emph{bulk}) y dispara el costo de cómputo como $\csig^{3}$. Además, para que las colas reales de $3\sigma_{\max}$ no se recorten contra las paredes de la caja contenedora de $F$, el margen de caja debe crecer dinámicamente como $\text{margen} = \max(4.0,\; 3\csig - 1.0)\,\rmax$ (evitando truncamiento para $\csig > 5/3$).
@@ -175,7 +175,7 @@ $2.00$ & $0.1946 \pm 0.0004$ & $0.1493 \pm 0.0005$ & $0.3440 \pm 0.0002$ & $0.28
   \label{fig:barrido_Z}
 \end{figure}
 
-\section{Costo computacional de $\csig$ y $h$: ley lineal del \emph{splatting}}
+\section{Costo computacional de \texorpdfstring{$\csig$}{csig} y \texorpdfstring{$h$}{h}: ley lineal del \emph{splatting}}
 \label{sec:costo_splatting}
 
 Al insertar la partícula $i$ con radio de corte $r_{\mathrm{cut},i} = 3\csig r_i$ sobre una grilla de paso $h$, el algoritmo recorre una caja envolvente cúbica (\emph{bounding box}) de semiancho entero $R_{\mathrm{vox},i} = \lceil 3\csig r_i / h \rceil$ en cada eje. El número total predicho de iteraciones del bucle triple a lo largo de toda la generación es exactamente

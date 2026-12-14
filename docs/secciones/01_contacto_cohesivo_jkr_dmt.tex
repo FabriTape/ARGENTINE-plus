@@ -226,7 +226,7 @@ La evaluación en precisión cuádruple (36 dígitos significativos, \texttt{mp.
 \end{align}
 En aritmética estándar \texttt{float64} (53 bits de mantisa, $\epsilon_{\mathrm{mach}} \approx 2.22\times 10^{-16}$), la función \texttt{\_d0\_jit} entrega $d_0 = 0.9998472864351313\,\mu\mathrm{m}$ (coincidencia hasta el 16.º dígito), lo cual demuestra que \texttt{float64} es plenamente suficiente para el cálculo interno, mientras que el verdadero peligro reside en el \emph{truncamiento decimal} al exportar coordenadas a disco (Capítulo~\ref{ch:viscoelastica}).
 
-\section{Generalización polidispersa y factorización de $\Cmat$}
+\section{Generalización polidispersa y factorización de \texorpdfstring{$\Cmat$}{Cmat}}
 \label{sec:generalizacion_polidispersa}
 
 En un sistema polidisperso donde cada par en contacto $(R_1, R_2)$ posee radios distintos tomados de $[\rmin, \rmax]$, evaluar repetidamente $(\pi\gamma/E^*)^2$ dentro del bucle de crecimiento resulta redundante cuando el material es homogéneo. La Ec.~\eqref{eq:delta0_unificada} admite una factorización exacta entre una constante puramente material y un factor puramente geométrico:
