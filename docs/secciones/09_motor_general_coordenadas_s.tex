@@ -1,31 +1,31 @@
 \chapter{Motor generalizado en coordenadas fraccionarias \texorpdfstring{$\vect{s}$}{s}: algoritmo, parámetros y fronteras periódicas}
 \label{ch:motor_general}
 
-Los Capítulos~\ref{ch:contacto}--\ref{ch:contactos} establecieron los bloques físicos y algorítmicos del prototipo cúbico y esférico. El motor de producción unificado (\nolinkurl{aggregate_builder.py}, junto con la interfaz interactiva \nolinkurl{TUI.py} y los diagnósticos \nolinkurl{graficos_general.py}) generaliza dicha arquitectura a \textbf{cualquier dominio afín} —esfera, elipsoide rotado, cubo, prisma ortorrómbico o paralelepípedo monoclínico/triclínico— con periodicidad arbitraria por eje $(p_1, p_2, p_3) \in \{0,1\}^{3}$ y complejidad estrictamente $O(N)$. En este capítulo se derivan desde primeros principios la formulación completa del algoritmo, el espacio de coordenadas fraccionarias $\vect{s}$, la selección analítica de todos los parámetros del sistema ($n_k$, $h_{\perp,k}$, $\sigma(r)$ en cuadratura y soporte compacto), la resolución exacta de condiciones periódicas y las estructuras de alto rendimiento que sostienen el motor.
+Los Capítulos~\ref{ch:contacto}--\ref{ch:contactos} establecieron los bloques físicos y algorítmicos del prototipo cúbico y esférico. El motor de producción unificado (\nolinkurl{aggregate_builder.py}, junto con la interfaz interactiva \nolinkurl{TUI.py} y los diagnósticos \nolinkurl{graficos_general.py}) generaliza dicha arquitectura a \textbf{cualquier dominio afín} —esfera, elipsoide rotado, cubo, prisma ortorrómbico o paralelepípedo monoclínico/triclínico— con periodicidad arbitraria por eje $(p_1, p_2, p_3) \in \{0,1\}^{3}$, bajo consumo de memoria y complejidad práctica $O(N)$ para razón de polidispersidad $\lambda = \rmax/\rmin$ acotada. En este capítulo se derivan desde primeros principios la arquitectura del algoritmo, el espacio de coordenadas fraccionarias $\vect{s}$, la selección analítica de los parámetros ($n_k$, $h_{\perp,k}$, $\sigma(r)$ en cuadratura y soporte compacto), la resolución exacta de condiciones periódicas, los algoritmos de alto rendimiento —incluida la convolución FFT en red recíproca y las cotas fundamentales de complejidad— y su validación numérica en cuatro geometrías.
 
 % =============================================================================
 \section{Arquitectura y flujo completo del algoritmo}
 \label{sec:flujo_algoritmo}
 % =============================================================================
 
-El ensamblaje de un agregado de fracción volumétrica objetivo $\phiobj$ dentro de un dominio $\Omega \subset \mathbb{R}^{3}$ de volumen $V_{\mathrm{dom}}$ consta de cinco etapas acopladas:
+El ensamblaje de un agregado de fracción volumétrica objetivo $\phiobj$ dentro de un dominio $\Omega \subset \mathbb{R}^{3}$ de volumen $V_{\mathrm{dom}}$ se organiza en cinco etapas acopladas:
 
 \begin{enumerate}
-  \item \textbf{Construcción geométrica y métrica}: a partir de la geometría elegida y de una matriz de base invertible $M \in \mathbb{R}^{3\times 3}$ (cuyas columnas son los vectores directores $\vect{m}_1, \vect{m}_2, \vect{m}_3$), se construye la matriz de celda $H \in \mathbb{R}^{3\times 3}$, su inversa $H^{-1}$, las alturas perpendiculares $\vect{H}_{\perp}$ (Sección~\ref{sec:coordenadas_s}), la factorización métrica de Cholesky $G = H^{\top}H = U D U^{\top}$ (Sección~\ref{sec:detalles_implementacion}) y las dimensiones de la grilla de densidad $\vect{n} = (n_1, n_2, n_3)$.
+  \item \textbf{Construcción geométrica y métrica}: a partir de la geometría elegida y de una matriz de base invertible $M \in \mathbb{R}^{3\times 3}$, se construyen la matriz de celda $H$, su inversa $H^{-1}$, las alturas perpendiculares $\vect{H}_{\perp}$ (Sección~\ref{sec:coordenadas_s}), la factorización métrica de Cholesky $G = H^{\top}H = U D U^{\top}$ (Sección~\ref{sec:splat_cholesky}) y las dimensiones de la grilla de densidad $\vect{n} = (n_1, n_2, n_3)$.
 
-  \item \textbf{Muestreo del presupuesto volumétrico y ordenamiento}: se muestrean radios independientes $r_1, \dots, r_N$ de la ley de Pareto truncada en $[\rmin, \rmax]$ (Capítulo~\ref{ch:estadistica_polidispersa}) hasta satisfacer $\sum_{i=1}^{N} \frac{4}{3}\pi r_i^{3} \ge \phiobj V_{\mathrm{dom}}$, cortando en $O(\log N)$ mediante búsqueda binaria sobre el volumen acumulado. Por defecto los radios se ordenan de forma decreciente ($r_1 \ge r_2 \ge \dots \ge r_N$, estrategia \emph{largest-first}), lo que construye primero el esqueleto macroscópico y luego rellena los intersticios con $0$ rechazos.
+  \item \textbf{Muestreo del presupuesto volumétrico y ordenamiento}: se muestrean radios $r_1, \dots, r_N$ de la ley de Pareto truncada en $[\rmin, \rmax]$ hasta cubrir $\phiobj V_{\mathrm{dom}}$ mediante la transformación inversa y corte por volumen acumulado del Capítulo~\ref{ch:estadistica_polidispersa}. Por defecto se ordenan de forma decreciente ($r_1 \ge r_2 \ge \dots \ge r_N$, estrategia \emph{largest-first}, Sección~\ref{sec:lazy_min_heap}).
 
-  \item \textbf{Semilla inicial isotrópica}: el primer grano ($r_1$) se sitúa en $\vect{r}_0 \in B(\vect{c},\, \min(r_1, 0.1\min_k H_{\perp,k}))$ mediante el muestreo uniforme en volumen~\eqref{eq:desplazamiento_semilla}, se mapea a $\vect{s}_0 = H^{-1}\vect{r}_0$ (envuelto o acotado al dominio), se inserta en la grilla espacial jerárquica, se proyecta (\emph{splat}) sobre el campo continuo $F \in \mathbb{R}^{n_1\times n_2\times n_3}$ (en precisión \texttt{float32}) y se encola como primer padre activo en la cola de cubetas (\emph{Bucket Queue}).
+  \item \textbf{Semilla inicial isotrópica}: el primer grano ($r_1$) se coloca uniformemente en volumen dentro de $B(\vect{c},\, \min(r_1, 0.1\min_k H_{\perp,k}))$ (Ec.~\eqref{eq:desplazamiento_semilla}), se lleva a $\vect{s}_0 = H^{-1}\vect{r}_0$, se inserta en la grilla espacial jerárquica, se proyecta (\emph{splat}) sobre $F \in \mathbb{R}^{n_1\times n_2\times n_3}$ (\texttt{float32}) y se encola como primer padre activo en la \emph{Bucket Queue}.
 
-  \item \textbf{Bucle principal de inserción ($i = 2, \dots, N$)}: para cada radio candidato $r_c = r_i$, ejecutado por bloques compilados en Numba para reportar progreso sin sobrecarga de Python:
+  \item \textbf{Bucle principal por bloques compilados en Numba ($i = 2, \dots, N$)}: para reducir la sobrecarga de despacho Python$\to$Numba ($\sim 1.2\,\mu\mathrm{s/grano}$ medida en la Sección~\ref{sec:costo_splatting}) manteniendo una barra de progreso fluida en la TUI, el bucle se ejecuta en bloques de $\max(25, \lfloor N/100\rfloor)$ partículas dentro de \nolinkurl{_generar_bloque_H_jit} con buffers temporales preasignados (cero asignaciones de memoria por grano):
   \begin{enumerate}
-    \item \emph{Guardia monótona de fallo}: en orden decreciente, si un radio previo $r_{\mathrm{fail}} \le r_c$ agotó todos los padres activos sin hallar hueco libre, se rechaza $r_c$ en $O(1)$ evitando reconstrucciones $O(N)$ en cascada.
-    \item \emph{Extracción perezosa del padre más vacío en $O(1)$}: se extrae el índice $p$ de la menor cubeta no vacía de la \emph{Bucket Queue} (Sección~\ref{sec:bucket_queue}). Si su cubeta actual $b_{\mathrm{real}} = b(F[\vect{v}_p])$ supera la cubeta estimada $b_{\mathrm{est}}$ con la que fue encolado, se reencola con $b_{\mathrm{real}}$ y se continúa (mecanismo \emph{lazy}). Si la cola se vacía, se reconstruye una sola vez en $O(\text{count})$ con todos los granos colocados.
-    \item \emph{Propuesta en contacto físico y selección térmica}: se calcula la distancia de equilibrio cohesiva $d_0(r_p, r_c)$ (Capítulo~\ref{ch:contacto}) y se generan $K = n_{\mathrm{intentos}}$ direcciones isotrópicas $\hat{u}_m \in S^{2}$ en el espacio físico euclídeo $\mathbb{R}^{3}$, produciendo candidatas $\vect{r}_{\mathrm{cand}} = \vect{r}_p + d_0 \hat{u}_m$. Cada candidata se lleva a $\vect{s}_{\mathrm{cand}} = H^{-1}\vect{r}_{\mathrm{cand}}$, se aplica el confinamiento o la envoltura periódica (Sección~\ref{sec:pbc_general}), se descarta si solapa con cualquier vecino en la grilla jerárquica (Sección~\ref{sec:grilla_jerarquica}) y, entre las candidatas válidas, se selecciona una según la distribución de Boltzmann $P_m \propto \exp(-(\rho_m - \rho_{\min})/T)$ (Capítulo~\ref{ch:boltzmann}; para $T \le 10^{-10}$ se toma directamente $\arg\min_m \rho_m$).
-    \item \emph{Actualización de estado y ghosts adaptativos}: la partícula aceptada se inserta en la grilla jerárquica y se proyecta en $F$ con $\text{peso}=+1$. En dominios esféricos o elipsoidales, si su distancia normal a la frontera $\partial\Omega$ satisface $d_{\mathrm{surf}} \le r_c + h_{\min}$, se proyecta un \emph{ghost grain} exterior sobre la normal exacta (Sección~\ref{sec:coordenadas_s}). Finalmente, se reencolan tanto el padre $p$ (con su densidad actualizada) como el nuevo grano en la \emph{Bucket Queue}.
+    \item \emph{Guardia monótona de fallo}: en orden decreciente, si un radio previo $r_{\mathrm{fail}} \le r_c$ agotó todos los padres sin hallar hueco libre, se rechaza $r_c$ en $O(1)$ evitando reconstrucciones repetidas $O(N)$.
+    \item \emph{Extracción perezosa del padre más vacío en $O(1)$}: se extrae un índice $p$ de la \emph{Bucket Queue} (Sección~\ref{sec:bucket_queue}); si su cubeta real $b(F[\vect{v}_p])$ creció respecto de la estimada, se reencola y se continúa. Si la cola se vacía, se reconstruye una sola vez en $O(\text{count})$.
+    \item \emph{Propuesta en contacto físico y selección térmica}: se evalúa $d_0(r_p, r_c)$ (Capítulo~\ref{ch:contacto}), se proponen $K = n_{\mathrm{intentos}}$ candidatas isotrópicas sobre $S^{2}$ en el espacio físico $\mathbb{R}^{3}$, se mapean a $\vect{s}_{\mathrm{cand}} = H^{-1}\vect{r}_{\mathrm{cand}}$, se aplica el confinamiento o la envoltura periódica (Sección~\ref{sec:pbc_general}), se filtran colisiones en la grilla jerárquica (Sección~\ref{sec:grilla_jerarquica}) y se elige entre las válidas mediante la ruleta de Boltzmann del Capítulo~\ref{ch:boltzmann} (o $\arg\min$ directo para $T \le 10^{-10}$).
+    \item \emph{Inserción, \emph{splatting} y \emph{ghosts} adaptativos}: la partícula aceptada se inserta en la grilla jerárquica y se proyecta en $F$. En dominios esféricos o elipsoidales cercanos a $\partial\Omega$, se activa un \emph{ghost grain} exterior sobre la normal de primer orden (Sección~\ref{sec:geometrias_elipsoide}). Finalmente, se reencolan el padre $p$ actualizado y el nuevo grano.
   \end{enumerate}
 
-  \item \textbf{Cierre y sustracción exacta de \emph{ghosts}}: concluido el ensamblaje, se resta la contribución de cada \emph{ghost grain} en $F$ aplicando el mismo núcleo de \emph{splatting} con $\text{peso}=-1$ (Regla~\ref{regla:ghosts}), de modo que el campo devuelto refleja exclusivamente a los granos reales.
+  \item \textbf{Cierre}: se sustrae exactamente la contribución de los \emph{ghost grains} en $F$ (Regla~\ref{regla:ghosts}) y la TUI libera las grillas voluminosas una vez que ya no se requieren para gráficos.
 \end{enumerate}
 
 % =============================================================================
@@ -53,7 +53,7 @@ Las \textbf{coordenadas fraccionarias} $\vect{s} = (s_1, s_2, s_3)^{\top} \in [0
 El volumen físico de la celda es $V_H = |\det(H)|$ y su centro geométrico es $\vect{c} = H\bigl(\tfrac{1}{2}, \tfrac{1}{2}, \tfrac{1}{2}\bigr)^{\top}$.
 \end{definicion}
 
-\subsection{Red recíproca y derivación de las alturas perpendiculares $H_{\perp,k}$}
+\subsection{Red recíproca y derivación de las alturas perpendiculares \texorpdfstring{$H_{\perp,k}$}{H\_perp,k}}
 \label{sec:alturas_perp}
 
 En una celda oblicua (monoclínica o triclínica), la longitud $\|\vect{a}_k\|_2$ de una arista \emph{no} coincide con la distancia perpendicular entre el par de caras opuestas que barren los otros dos vectores. Confundir ambas magnitudes provoca subestimar el alcance de búsqueda de vecinos y permite que partículas invadan paredes sólidas. La distancia perpendicular exacta emerge directamente de las filas de $H^{-1}$:
@@ -99,7 +99,7 @@ Como corolario inmediato, en un eje no periódico $k$ de un paralelepípedo, una
 \end{equation}
 Asimismo, para que la caja pueda contener al menos una esfera de radio $\rmax$ (y para que la imagen mínima periódica no se autosolape, Sección~\ref{sec:pbc_general}), es condición necesaria $2\rmax < \min_k H_{\perp,k}$.
 
-\subsection{Unificación de geometrías y distancia normal exacta al elipsoide}
+\subsection{Unificación de geometrías y distancia normal de primer orden al elipsoide}
 \label{sec:geometrias_elipsoide}
 
 A partir de la matriz de base $M \in \mathbb{R}^{3\times 3}$ (con $|\det M| > 0$, opcionalmente normalizada por columnas en la TUI), todas las geometrías se reducen a dos casos:
@@ -125,11 +125,11 @@ A partir de la matriz de base $M \in \mathbb{R}^{3\times 3}$ (con $|\det M| > 0$
   \end{equation}
 \end{itemize}
 
-En un elipsoide general ($M \neq I_3$), la condición $\|\vect{u}\|_2 \le 1 - r_c/\Ragg$ es incorrecta porque los semiejes difieren y la normal a la superficie no es radial. El confinamiento y los \emph{ghost grains} requieren la distancia normal a $\partial\Omega$:
+En un elipsoide general ($M \neq I_3$), la condición $\|\vect{u}\|_2 \le 1 - r_c/\Ragg$ es incorrecta porque los semiejes difieren y la normal a la superficie no es radial. El confinamiento y los \emph{ghost grains} utilizan una aproximación de primer orden a la distancia normal hasta $\partial\Omega$:
 
-\begin{proposicion}[Distancia normal y proyección de \emph{ghosts} en un elipsoide afín]
+\begin{proposicion}[Distancia normal de primer orden y proyección de \emph{ghosts} en un elipsoide afín]
 \label{prop:elipsoide_normal}
-Sea $\vect{r} \in \Omega$ interior al elipsoide~\eqref{eq:dominio_elipsoide}, con coordenada reducida $\vect{u} = A^{-1}(\vect{r}-\vect{c})$ ($0 < \|\vect{u}\|_2 < 1$) y vector gradiente no normalizado $\vect{g} \equiv A^{-\top}\vect{u}$. Entonces la normal unitaria exterior en el punto proyectado $\vect{r}_{\partial} = \vect{c} + A(\vect{u}/\|\vect{u}\|_2) \in \partial\Omega$ es $\hat{\vect{n}} = \vect{g}/\|\vect{g}\|_2$, y la distancia normal de primer orden desde $\vect{r}$ hasta la frontera $\partial\Omega$ vale
+Sea $\vect{r} \in \Omega$ interior al elipsoide~\eqref{eq:dominio_elipsoide}, con coordenada reducida $\vect{u} = A^{-1}(\vect{r}-\vect{c})$ ($0 < \|\vect{u}\|_2 < 1$) y vector gradiente no normalizado $\vect{g} \equiv A^{-\top}\vect{u}$. Entonces la normal unitaria exterior en el punto proyectado radialmente $\vect{r}_{\partial} = \vect{c} + A(\vect{u}/\|\vect{u}\|_2) \in \partial\Omega$ es $\hat{\vect{n}} = \vect{g}/\|\vect{g}\|_2$, y la aproximación de primer orden a la distancia normal desde $\vect{r}$ hasta $\partial\Omega$ vale
 \begin{equation}
   d_{\mathrm{surf}}(\vect{r}) = \frac{\bigl(1 - \|\vect{u}\|_2\bigr)\|\vect{u}\|_2}{\|\vect{g}\|_2}.
   \label{eq:d_surf_elipsoide}
@@ -147,17 +147,26 @@ Nótese que $\nabla f$ es invariante por reescalamiento radial $\vect{u} \mapsto
 \begin{equation*}
   d_{\mathrm{surf}} = \frac{1 - \|\vect{u}\|_2}{\|\nabla f(\vect{r})\|_2} = \frac{(1 - \|\vect{u}\|_2)\|\vect{u}\|_2}{\|\vect{g}\|_2}.
 \end{equation*}
-En el caso esférico ($A = \Ragg I_3$), $\vect{u} = (\vect{r}-\vect{c})/\Ragg$, $\|\vect{g}\|_2 = \|\vect{u}\|_2/\Ragg$ y~\eqref{eq:d_surf_elipsoide} se reduce exactamente a $d_{\mathrm{surf}} = \Ragg - \|\vect{r}-\vect{c}\|_2$.
+En el caso esférico ($A = \Ragg I_3$), $\vect{u} = (\vect{r}-\vect{c})/\Ragg$, $\|\vect{g}\|_2 = \|\vect{u}\|_2/\Ragg$ y~\eqref{eq:d_surf_elipsoide} es exacta: $d_{\mathrm{surf}} = \Ragg - \|\vect{r}-\vect{c}\|_2$.
 \end{proof}
 
-En el motor, una candidata de radio $r_c$ se acepta dentro del elipsoide solo si $d_{\mathrm{surf}}(\vect{r}) \ge r_c$, y cuando un grano aceptado cae en la banda de frontera $d_{\mathrm{surf}} \le r_c + h_{\min}$, el \emph{ghost grain} adaptativo se sitúa sobre la normal exterior exacta en $\vect{r}_g = \vect{r}_\partial + r_g \hat{\vect{n}} = \vect{c} + A\frac{\vect{u}}{\|\vect{u}\|_2} + r_g\frac{\vect{g}}{\|\vect{g}\|_2}$, sujeto a exclusión mutua $\|\vect{r}_g - \vect{r}_{g,j}\|_2 \ge 2 r_g$ y al presupuesto $N_{\mathrm{ghost,\max}} = \lfloor 4\eta(R_{\mathrm{eq}}/r_g)^{2}\rfloor$ con $R_{\mathrm{eq}} = (3 V_{\mathrm{dom}} / (4\pi))^{1/3}$.
+\begin{observacion}[Alcance geométrico de la aproximación de primer orden]
+La aproximación~\eqref{eq:d_surf_elipsoide} coincide con la distancia euclídea exacta a $\partial\Omega$ hasta términos cuadráticos de curvatura $O(\kappa_{\max} d_{\mathrm{surf}}^{2})$, por lo que resulta precisa siempre que el radio de grano sea pequeño frente al radio de curvatura mínimo del elipsoide: $r_c \ll \kappa_{\max}^{-1} = \sigma_{\min}^{2}(A)/\sigma_{\max}(A)$ (donde $\sigma_{\min}(A), \sigma_{\max}(A)$ son los semiejes menor y mayor). En elipsoides extremos de altísima excentricidad ($\sigma_{\max}/\sigma_{\min} \gg 1$) cerca de los polos de máxima curvatura, conviene exigir $r_c \ll \sigma_{\min}^{2}(A)/\sigma_{\max}(A)$ o resolver la proyección ortogonal exacta sobre $\partial\Omega$.
+\end{observacion}
+
+En el motor, una candidata de radio $r_c$ se acepta dentro del elipsoide solo si $d_{\mathrm{surf}}(\vect{r}) \ge r_c$, y cuando un grano aceptado cae en la banda límite $d_{\mathrm{surf}} \le r_c + h_{\min}$, el \emph{ghost grain} adaptativo se sitúa sobre la normal exterior en
+\begin{equation}
+  \vect{x}_g = \vect{r}_\partial + r_g\,\hat{\vect{n}} = \vect{c} + A\frac{\vect{u}}{\|\vect{u}\|_2} + r_g\frac{\vect{g}}{\|\vect{g}\|_2},
+  \label{eq:ghost_elipsoide}
+\end{equation}
+sujeto a exclusión mutua $\|\vect{x}_g - \vect{x}_{g,j}\|_2 \ge 2 r_g$ y al presupuesto $N_{\mathrm{ghost,\max}} = \lfloor 4\eta(R_{\mathrm{eq}}/r_g)^{2}\rfloor$ con $R_{\mathrm{eq}} = (3 V_{\mathrm{dom}} / (4\pi))^{1/3}$.
 
 % =============================================================================
-\section{Elección analítica de los parámetros del sistema ($n_k$, $h_{\perp,k}$, $\sigma(r)$ y $r_{\mathrm{cut}}$)}
+\section{Elección analítica de los parámetros del sistema (\texorpdfstring{$n_k$, $h_{\perp,k}$, $\sigma(r)$ y $r_{\mathrm{cut}}$}{n\_k, h\_perp,k, sigma(r) y r\_cut})}
 \label{sec:eleccion_parametros}
 % =============================================================================
 
-\subsection{Resolución de grilla \texorpdfstring{$\vect{n}$}{n} y paso perpendicular \texorpdfstring{$h_{\perp,k}$}{h\_perp}}
+\subsection{Resolución de grilla \texorpdfstring{$\vect{n}$}{n} y paso perpendicular \texorpdfstring{$h_{\perp,k}$}{h\_perp,k}}
 \label{sec:param_n_h}
 
 La grilla de densidad $F[k_1, k_2, k_3]$ se define de forma uniforme en el espacio fraccionario $[0, 1)^{3}$, con $n_k$ vóxeles sobre el eje $k$. Por la Proposición~\ref{prop:H_perp}, un incremento de un vóxel $\Delta s_k = 1/n_k$ corresponde a un espesor físico perpendicular $h_{\perp,k} = H_{\perp,k}/n_k$. Para que la resolución física sea cuasi-isotrópica y resuelva el menor grano del sistema ($\rmin$) mediante un factor adimensional $f_h = \texttt{factor\_h}$ (valor de producción $f_h = 0.5$, es decir, al menos $4$ vóxeles por diámetro mínimo $2\rmin$), se fija
@@ -170,12 +179,12 @@ La grilla de densidad $F[k_1, k_2, k_3]$ se define de forma uniforme en el espac
 \end{equation}
 El campo $F$ se almacena en precisión simple (\texttt{float32}, $4$ bytes por vóxel), requiriendo $\mathrm{RAM}_F = 4\,n_1 n_2 n_3\;\text{bytes}$ ($50\,\%$ menos memoria que \texttt{float64} y el doble de ancho vectorial SIMD en el bucle interno de \emph{splatting}).
 
-\subsection{Dependencia en cuadratura $\sigma(r) = \sqrt{(a r)^{2} + b^{2}}$ y optimización analítica de $(a, b)$}
+\subsection{Dependencia en cuadratura \texorpdfstring{$\sigma(r) = \sqrt{(a r)^{2} + b^{2}}$}{sigma(r) = sqrt((a r)\textasciicircum 2 + b\textasciicircum 2)} y optimización analítica de \texorpdfstring{$(a, b)$}{(a, b)}}
 \label{sec:sigma_cuadratura}
 
 En el Capítulo~\ref{ch:campo_densidad} se demostró que un ancho lineal $\sigma_i = \csig r_i$ restaura la invarianza de escala de la auto-densidad $F_{\mathrm{auto}}(0)$ en sistemas polidispersos bien resueltos ($h \le 0.5\,\rmin$). Sin embargo, si se incrementa $f_h$ para reducir el consumo de RAM o si la razón de polidispersidad $\lambda = \rmax/\rmin$ obliga a emplear una grilla gruesa ($h_{\max} \gtrsim \rmin$), la ley puramente lineal hace que $\sigma(\rmin)/h_{\max}$ caiga por debajo del límite de muestreo de Nyquist: el núcleo gaussiano queda sub-muestreado entre centros de vóxeles y se pierde la conservación de masa.
 
-La solución analíticamente exacta se obtiene aplicando la propiedad de semigrupo de convolución de gaussianas: convolucionar el kernel físico de suavizado $\mathcal{G}_{a r}$ (invariante de escala) con un prefiltro gaussiano isotrópico anti-\emph{aliasing} de ancho $b$ impuesto por la grilla discreta produce nuevamente una gaussiana exacta cuya varianza es la suma de varianzas:
+La solución analíticamente exacta emerge de la propiedad de semigrupo de convolución de gaussianas: convolucionar el kernel físico de suavizado $\mathcal{G}_{a r}$ (invariante de escala) con un prefiltro gaussiano isotrópico anti-\emph{aliasing} de ancho $b$ impuesto por la grilla discreta produce nuevamente una gaussiana exacta cuya varianza es la suma de varianzas:
 \begin{equation}
   \bigl(\mathcal{G}_{a r} * \mathcal{G}_{b}\bigr)(\vect{x}) = \mathcal{G}_{\sigma(r)}(\vect{x}),
   \qquad
@@ -227,46 +236,36 @@ Dado el decaimiento superexponencial en $\|\vect{m}\|^{2}$, la desviación respe
 \end{itemize}
 \end{proof}
 
+\begin{observacion}[Validez en celdas triclínicas inclinadas]
+La cota~\eqref{eq:error_alias_poisson} es exacta para redes ortogonales y constituye una aproximación válida para inclinaciones moderadas en celdas triclínicas: bajo cizallas severas, vectores recíprocos diagonales como $\vect{m} = (1, 0, -1)^{\top}$ pueden poseer norma $\|2\pi H^{-\top}\mathrm{diag}(\vect{n})\vect{m}\|_2$ inferior a $2\pi/h_{\max}$, incrementando ligeramente el \emph{aliasing} respecto de~\eqref{eq:error_alias_poisson}.
+\end{observacion}
+
 \paragraph{Consistencia analítica y verificación numérica.}
-Al evaluar~\eqref{eq:a_optimo} en el régimen de producción $\phiobj = 0.35$ con rizado $\delta_{\mathrm{bulk}} = 2\,\%$, se obtiene $(4\pi/(3\cdot 0.35))^{1/3} = 2.2874$ y $\frac{1}{\pi}\sqrt{\frac{1}{2}\ln 300} = 0.5376$, lo que predice
+Al evaluar~\eqref{eq:a_optimo} en el régimen de producción $\phiobj = 0.35$ con rizado $\delta_{\mathrm{bulk}} = 2\,\%$, resulta $(4\pi/(3\cdot 0.35))^{1/3} = 2.2874$ y $\frac{1}{\pi}\sqrt{\frac{1}{2}\ln 300} = 0.5376$, lo que predice
 \begin{equation}
   a_{\mathrm{opt}}(\phiobj = 0.35,\, \delta_{\mathrm{bulk}} = 0.02) = 1.2296 \approx 1.25.
   \label{eq:a_opt_numerico}
 \end{equation}
-Esta derivación desde primeros principios coincide en un $1.6\,\%$ con el óptimo empírico $\csig = 1.25$ hallado por barrido en la Tabla~\ref{tab:barrido_csigma} y supera además dos cotas físicas elementales: (i) el \textbf{umbral de fusión unimodal} entre dos granos iguales en contacto a distancia $2r$, donde $g(x) = e^{-(x-r)^{2}/(2\sigma^{2})} + e^{-(x+r)^{2}/(2\sigma^{2})}$ satisface $g''(0) = \frac{2}{\sigma^{2}}e^{-r^{2}/(2\sigma^{2})}(r^{2}/\sigma^{2} - 1) \le 0 \iff a \ge 1$; y (ii) la cota de auto-densidad~\eqref{eq:F_auto_invariante}, $F_{\mathrm{auto}}(0) \approx 0.2740/a^{3} \approx 0.147 < \phiobj$.
+Esta predicción desde primeros principios coincide en un $1.6\,\%$ con el óptimo empírico $\csig = 1.25$ hallado por barrido en la Tabla~\ref{tab:barrido_csigma} y satisface además las dos cotas físicas básicas: (i) el \textbf{umbral de fusión unimodal} entre dos granos iguales en contacto a distancia $2r$, donde $g(x) = e^{-(x-r)^{2}/(2\sigma^{2})} + e^{-(x+r)^{2}/(2\sigma^{2})}$ verifica $g''(0) = \frac{2}{\sigma^{2}}e^{-r^{2}/(2\sigma^{2})}(r^{2}/\sigma^{2} - 1) \le 0 \iff a \ge 1$; y (ii) la cota de auto-densidad~\eqref{eq:F_auto_invariante}, $F_{\mathrm{auto}}(0) \approx 0.2740/a^{3} \approx 0.147 < \phiobj$.
 
-En \nolinkurl{aggregate_builder.py} (\nolinkurl{sigma_opt_params} y \nolinkurl{_sigma_quad_jit}), la ley~\eqref{eq:sigma_cuadratura} opera con $(a_{\mathrm{opt}},\, b = c_h h_{\max})$:
-\begin{itemize}
-  \item \emph{Régimen fino de producción} ($h = 0.5\,\rmin = 0.20\,\mu\mathrm{m}$, $r \in [0.4, 1.6]\,\mu\mathrm{m}$): $b = 0.149\,\mu\mathrm{m}$, por lo que $\sigma(\rmin) = 0.514\,\mu\mathrm{m}$ y $\sigma(\rmax) = 1.973\,\mu\mathrm{m}$, conservando intacta la física y velocidad ($10\,092\,\text{part/s}$ en esfera $\Ragg=20\,\mu\mathrm{m}$, $\phi_0 = 0.3660$, $0$ rechazos).
-  \item \emph{Régimen de grilla gruesa} (dato numérico en caja $24^{3}\,\mu\mathrm{m}^{3}$ con $f_h = 3.0$, $h = 1.26\,\mu\mathrm{m}$, $r = 0.4\,\mu\mathrm{m}$, $50$ posiciones sub-vóxel aleatorias): la ley lineal ($b = 0$) sufre un error relativo de volumen de hasta \textbf{$33.3\,\%$} (media $10.0\,\%$) por \emph{aliasing}, mientras que la ley en cuadratura ($b = 0.943\,\mu\mathrm{m}$) lo reduce $24\times$ hasta una media de \textbf{$0.27\,\%$} (máximo $1.41\,\%$, debido únicamente al recorte discreto de la esfera de soporte).
-\end{itemize}
+En \nolinkurl{aggregate_builder.py} (\nolinkurl{sigma_opt_params} y \nolinkurl{_sigma_quad_jit}), el control en grilla gruesa ($24^{3}\,\mu\mathrm{m}^{3}$, $f_h = 3.0$, $h = 1.26\,\mu\mathrm{m}$, $r = 0.4\,\mu\mathrm{m}$, $50$ posiciones sub-vóxel aleatorias) confirma la eficacia del piso $b$: la ley lineal ($b = 0$) sufre un error relativo de volumen de hasta \textbf{$33.3\,\%$} (media $10.0\,\%$) por \emph{aliasing}, mientras que la ley en cuadratura ($b = 0.943\,\mu\mathrm{m}$) lo reduce $24\times$ hasta una media de \textbf{$0.27\,\%$} (máximo $1.41\,\%$).
 
-\subsection{Justificación del soporte compacto a $3\sigma$ y criterio de dispersión polidispersa}
+\subsection{Criterio de selección del radio de soporte \texorpdfstring{$r_{\mathrm{cut}} = 3\sigma$}{r\_cut = 3 sigma}}
 \label{sec:soporte_3sigma}
 
-La normalización exacta del núcleo truncado $C(\kappa\sigma) = P_3(\kappa)^{-1}$ ya fue demostrada en la Proposición~\ref{prop:renorm_3sigma}. La elección específica del radio de corte $r_{\mathrm{cut}} = \kappa\sigma$ con $\kappa = 3$ responde al compromiso cuantitativo entre tres magnitudes:
+La renormalización exacta $C(3\sigma) = P_3(3)^{-1}$ y el escalamiento cúbico del costo de \emph{splatting} fueron demostrados en la Proposición~\ref{prop:renorm_3sigma} y la Sección~\ref{sec:costo_splatting}. Queda por justificar por qué el corte se fija específicamente en $\kappa = 3$ dentro de $r_{\mathrm{cut}} = \kappa\sigma$:
 \begin{enumerate}
-  \item \textbf{Fracción de masa en la cola truncada} $\varepsilon_{\mathrm{tail}}(\kappa) = 1 - P_3(\kappa) = \operatorname{erfc}(\kappa/\sqrt{2}) + \kappa\sqrt{2/\pi}\,e^{-\kappa^{2}/2}$: para $\kappa = 2.0$ se pierde el $26.1\,\%$ de la masa; en $\kappa = 2.5$ aún el $10.0\,\%$; el error cae por debajo del $5\,\%$ en $\kappa \approx 2.80$ ($4.97\,\%$), llega al $2.93\,\%$ en $\kappa = 3.0$ y al $0.11\,\%$ en $\kappa = 4.0$.
-  \item \textbf{Salto discontinuo en la frontera del soporte}: la amplitud relativa del núcleo en $r = \kappa\sigma$ es $e^{-\kappa^{2}/2}$, que vale $13.5\,\%$ en $\kappa = 2$, pero cae a $e^{-9/2} = 1.11\,\%$ en $\kappa = 3$, eliminando artefactos escalonados al mover una candidata cerca del borde de corte.
-  \item \textbf{Costo cúbico en vóxeles}: el volumen del soporte crece como $\kappa^{3}$. Pasar de $\kappa = 3$ a $\kappa = 4$ multiplica el costo del \emph{splatting} por $(4/3)^{3} = 2.37\times$ para recuperar apenas un $2.8\,\%$ de cola ya corregido analíticamente por $C(3\sigma)$.
+  \item \textbf{Cola truncada $\varepsilon_{\mathrm{tail}}(\kappa) = 1 - P_3(\kappa)$}: en 3D (debido al jacobiano radial $r^{2}$), la fracción de masa omitida vale $26.1\,\%$ en $\kappa = 2.0$, $10.0\,\%$ en $\kappa = 2.5$, cae por debajo del $5\,\%$ recién en $\kappa \approx 2.80$ ($4.97\,\%$), llega al $2.93\,\%$ en $\kappa = 3.0$ y al $0.11\,\%$ en $\kappa = 4.0$.
+  \item \textbf{Continuidad en la frontera del soporte}: la amplitud relativa del núcleo en $r = \kappa\sigma$ es $e^{-\kappa^{2}/2}$, lo que produce un salto discontinuo apreciable de $13.5\,\%$ en $\kappa = 2.0$, frente a apenas $e^{-9/2} = 1.11\,\%$ en $\kappa = 3.0$.
 \end{enumerate}
-
-\begin{hipotesis}[Soporte corregido por dispersión polidispersa — extensión analítica no implementada]
-\label{hip:soporte_29}
-Si en lugar de un factor geométrico fijo $\kappa = 3$ se exige explícitamente que la dispersión relativa de la fracción volumétrica local $\delta_\phi = \sigma_\phi / \phi$ inducida por el truncamiento del soporte permanezca por debajo del $5\,\%$ en una población polidispersa de radio medio $\mu_r$ y desviación estándar $\sigma_r$, el radio de corte efectivo adopta la escala corregida
-\begin{equation}
-  r_{\mathrm{cut}}^{\mathrm{disp}} \approx 2.9\,\sigma\left(\frac{\mu_r}{\sigma_r}\right)^{1/3}.
-  \label{eq:rcut_29}
-\end{equation}
-En efecto, para $\sigma_r \sim \mu_r$ el factor $(\mu_r/\sigma_r)^{1/3} \sim 1$ recupera el umbral $\kappa \approx 2.9$ donde $1 - P_3(2.9) \approx 3.83\,\% < 5\,\%$, mientras que en distribuciones más estrechas ($\sigma_r \ll \mu_r$) las correlaciones granulares son más pronunciadas y requieren un volumen de soporte $(\mu_r/\sigma_r)$ veces mayor (es decir, un radio escalado por $(\mu_r/\sigma_r)^{1/3}$) para mantener $\delta_\phi < 5\,\%$. En el motor actual de producción esta refinación \emph{no está implementada}: se mantiene el soporte universal $r_{\mathrm{cut}} = 3\sigma(r)$ con renormalización analítica $C(3\sigma) \approx 1.03017473$, que garantiza estabilidad y costo acotado incluso en el límite monodisperso ($\sigma_r \to 0$).
-\end{hipotesis}
+Pasar de $\kappa = 3$ a $\kappa = 4$ multiplicaría el volumen barrido por $(4/3)^{3} = 2.37\times$ para recuperar menos del $2.9\,\%$ de cola ya compensado por $C(3\sigma)$; inversamente, recortar a $\kappa \le 2.5$ introduce discontinuidades notorias y sesgos de borde. En consecuencia, $\kappa = 3$ representa el punto de inflexión óptimo del compromiso precisión--costo tanto en sistemas monodispersos como polidispersos.
 
 % =============================================================================
-\section{Resolución exacta de condiciones periódicas (PBC) en celdas generales $H$}
+\section{Resolución exacta de condiciones periódicas (PBC) en celdas generales \texorpdfstring{$H$}{H}}
 \label{sec:pbc_general}
 % =============================================================================
 
-Las coordenadas fraccionarias $\vect{s} \in [0, 1)^{3}$ convierten las condiciones periódicas de contorno de una celda triclínica arbitraria en operaciones elementales e independientes por eje, gobernadas por la tupla booleana $\vect{p} = (p_1, p_2, p_3) \in \{\mathrm{False}, \mathrm{True}\}^{3}$ (lo que permite periodicidad total, parcial —por ejemplo láminas periódicas en $a_1, a_2$ y confinadas en $a_3$— o nula).
+Las coordenadas fraccionarias $\vect{s} \in [0, 1)^{3}$ convierten las condiciones periódicas de contorno de una celda triclínica arbitraria en operaciones elementales e independientes por eje, gobernadas por la tupla booleana $\vect{p} = (p_1, p_2, p_3) \in \{\mathrm{False}, \mathrm{True}\}^{3}$ (periodicidad total, parcial o nula).
 
 \subsection{Envoltura en el toro y convención de imagen mínima (MIC)}
 \label{sec:mic_H}
@@ -279,7 +278,7 @@ Para cada eje periódico ($p_k = \mathrm{True}$), dos posiciones $\vect{r}$ y $\
 \end{equation}
 mientras que para ejes no periódicos ($p_k = \mathrm{False}$) se impone el confinamiento de pared~\eqref{eq:margen_pared_s}.
 
-Dados dos centros $\vect{s}^{(i)}, \vect{s}^{(j)} \in [0, 1)^{3}$, la diferencia de coordenadas $\Delta s_k = s_k^{(i)} - s_k^{(j)} \in (-1, 1)$ puede cruzar la frontera periódica. La \textbf{convención de imagen mínima (MIC)} selecciona el representante de menor módulo en $[-\tfrac{1}{2}, \tfrac{1}{2})$ sobre cada eje periódico y reconstruye el vector desplazamiento físico multiplicando por $H$:
+Dados dos centros $\vect{s}^{(i)}, \vect{s}^{(j)} \in [0, 1)^{3}$, la diferencia $\Delta s_k = s_k^{(i)} - s_k^{(j)} \in (-1, 1)$ puede cruzar la frontera periódica. La \textbf{convención de imagen mínima (MIC)} selecciona el representante en $[-\tfrac{1}{2}, \tfrac{1}{2})$ sobre cada eje periódico y reconstruye el desplazamiento físico mediante $H$:
 \begin{equation}
   \Delta s_k^{\mathrm{MIC}} =
   \begin{cases}
@@ -290,11 +289,10 @@ Dados dos centros $\vect{s}^{(i)}, \vect{s}^{(j)} \in [0, 1)^{3}$, la diferencia
   \Delta\vect{r}^{\mathrm{MIC}} = H\,\Delta\vect{s}^{\mathrm{MIC}}.
   \label{eq:mic_H}
 \end{equation}
-En particular, si $\Delta s_k > \tfrac{1}{2}$, entonces $\lfloor \Delta s_k + \tfrac{1}{2}\rfloor = 1$ y $\Delta s_k^{\mathrm{MIC}} = \Delta s_k - 1 \in (-\tfrac{1}{2}, 0)$; si $\Delta s_k < -\tfrac{1}{2}$, $\lfloor \Delta s_k + \tfrac{1}{2}\rfloor = -1$ y $\Delta s_k^{\mathrm{MIC}} = \Delta s_k + 1 \in (0, \tfrac{1}{2})$.
 
 \begin{proposicion}[Condición de validez de la imagen mínima en una celda $H$]
 \label{prop:validez_mic}
-Si la distancia física de interacción $d_{\max}$ (en nuestro caso el diámetro máximo de contacto $2\rmax$) satisface
+Si la distancia física máxima de interacción $d_{\max}$ (el diámetro máximo de contacto $2\rmax$) satisface
 \begin{equation}
   d_{\max} < \min_{k:\,p_k=\mathrm{True}} H_{\perp,k},
   \label{eq:cond_mic_H}
@@ -307,7 +305,7 @@ Por la desigualdad de Cauchy--Schwarz y la Proposición~\ref{prop:H_perp}, para 
 \begin{equation*}
   |\Delta s_k| = \bigl|\vect{b}_k^{\top}\Delta\vect{r}\bigr| \le \|\vect{b}_k\|_2\,\|\Delta\vect{r}\|_2 = \frac{\|\Delta\vect{r}\|_2}{H_{\perp,k}}.
 \end{equation*}
-Por consiguiente, si $\|\Delta\vect{r}\|_2 < \tfrac{1}{2} H_{\perp,k}$, entonces necesariamente $|\Delta s_k| < \tfrac{1}{2}$, de modo que el vector verdadero cae dentro de la caja central $\Delta s_k \in (-\tfrac{1}{2}, \tfrac{1}{2})$ capturada por~\eqref{eq:mic_H}. Análogamente, cualquier imagen periódica no trivial $\Delta\vect{s} = \pm\vect{e}_k$ dista al menos $H_{\perp,k}$ de la cara paralela, por lo que~\eqref{eq:cond_mic_H} excluye autosolapamientos.
+Por consiguiente, si $\|\Delta\vect{r}\|_2 < \tfrac{1}{2} H_{\perp,k}$, entonces necesariamente $|\Delta s_k| < \tfrac{1}{2}$, de modo que el vector verdadero cae dentro de la región central $\Delta s_k \in (-\tfrac{1}{2}, \tfrac{1}{2})$ capturada por~\eqref{eq:mic_H}. Análogamente, cualquier imagen periódica no trivial $\Delta\vect{s} = \pm\vect{e}_k$ dista al menos $H_{\perp,k}$ de la cara paralela, por lo que~\eqref{eq:cond_mic_H} excluye autosolapamientos.
 \end{proof}
 
 La interfaz TUI (\nolinkurl{calcular_metricas} en \nolinkurl{TUI.py}) verifica~\eqref{eq:cond_mic_H} en tiempo real y bloquea la simulación si $2\rmax \ge \min_k H_{\perp,k}$.
@@ -315,60 +313,58 @@ La interfaz TUI (\nolinkurl{calcular_metricas} en \nolinkurl{TUI.py}) verifica~\
 \subsection{PBC en la grilla espacial, el \emph{splatting} y los diagnósticos}
 \label{sec:pbc_componentes}
 
-Para mantener coherencia exacta en todo el flujo del programa, las PBC se aplican de forma coordinada en cuatro niveles:
+Las PBC se aplican de forma coordinada en cuatro subsistemas:
 \begin{enumerate}
-  \item \textbf{Búsqueda de colisiones en la grilla jerárquica}: en cada nivel $\ell$ con $(n_{\ell,1}, n_{\ell,2}, n_{\ell,3})$ celdas, un radio de alcance físico $R_{\mathrm{reach}} = r_c + r_{\mathrm{hi},\ell}$ puede atravesar a lo sumo
+  \item \textbf{Búsqueda de colisiones en la grilla jerárquica}: en cada nivel $\ell$ con $(n_{\ell,1}, n_{\ell,2}, n_{\ell,3})$ celdas, un radio de alcance físico $R_{\mathrm{reach}} = r_c + r_{\mathrm{hi},\ell}$ abarca a lo sumo
   \begin{equation}
     \Delta i_k = \left\lceil \frac{R_{\mathrm{reach}}\,n_{\ell,k}}{H_{\perp,k}} \right\rceil
     \label{eq:alcance_celdas}
   \end{equation}
-  celdas por la cota $|\Delta s_k| \le R_{\mathrm{reach}}/H_{\perp,k}$ de la Proposición~\ref{prop:H_perp}. En ejes periódicos los índices se envuelven con $c_k = i_k \bmod n_{\ell,k}$ (acotando el bucle a $[0, n_{\ell,k})$ si $2\Delta i_k + 1 \ge n_{\ell,k}$ para no visitar dos veces la misma celda); en ejes no periódicos los límites del bucle se pre-acotan a $[0, n_{\ell,k})$ antes de iterar, eliminando ramas internas.
-  \item \textbf{\emph{Splatting} sobre $F$}: en los ejes periódicos los índices de vóxel fuera de $[0, n_k)$ se envuelven modularmente ($k_x \bmod n_1$, etc.), asegurando que las colas gaussianas de los granos cercanos a una cara crucen exactamente hacia la cara opuesta sin pérdida de masa.
-  \item \textbf{Diagnósticos con \texttt{freud} (periodicidad mixta y triclínica)}: la librería C++ \texttt{freud} (\nolinkurl{freud.locality.AABBQuery} y \nolinkurl{freud.density.RDF} en \nolinkurl{graficos_general.py}) asume periodicidad en los tres ejes sobre una caja triangular superior $U$. Para soportar periodicidad parcial arbitraria $(p_1, p_2, p_3)$ sin escribir bucles manuales de réplicas, se infla cada columna no periódica de $U$ mediante un factor $\gamma_k \ge \max(3,\, 2 + 3 r_{\mathrm{cut}}/H_{\perp,k})$. Así, la distancia a cualquier imagen periódica a lo largo de un eje no periódico excede $(\gamma_k - 1)H_{\perp,k} > 2 r_{\mathrm{cut}}$, haciendo imposible toda interacción espúrea entre imágenes.
+  celdas por la Proposición~\ref{prop:H_perp}. En ejes periódicos los índices se envuelven con $c_k = i_k \bmod n_{\ell,k}$ (acotando el rango a $[0, n_{\ell,k})$ si $2\Delta i_k + 1 \ge n_{\ell,k}$ para evitar visitas duplicadas); en ejes no periódicos los extremos del bucle se pre-acotan a $[0, n_{\ell,k})$ antes de iterar.
+  \item \textbf{\emph{Splatting} sobre $F$}: en los ejes periódicos los índices de vóxel fuera de $[0, n_k)$ se envuelven modularmente ($k_x \bmod n_1$, etc.), preservando la masa de las colas que cruzan las caras.
+  \item \textbf{Diagnósticos con \texttt{freud} (periodicidad mixta y triclínica)}: la librería C++ \texttt{freud} (\nolinkurl{freud.locality.AABBQuery} y \nolinkurl{freud.density.RDF} en \nolinkurl{graficos_general.py}) asume periodicidad en los tres ejes sobre una caja triangular superior $U$. Para soportar periodicidad parcial arbitraria $(p_1, p_2, p_3)$, se infla cada columna no periódica de $U$ por $\gamma_k \ge \max(3,\, 2 + 3 r_{\mathrm{cut}}/H_{\perp,k})$, garantizando que toda imagen periódica sobre ejes no periódicos diste más de $2 r_{\mathrm{cut}}$.
   \item \textbf{Exportación LAMMPS}: los ejes periódicos se marcan \texttt{pp} y los confinados \texttt{ff} en la cabecera \texttt{ITEM: BOX BOUNDS xy xz yz}.
 \end{enumerate}
 
 % =============================================================================
-\section{Detalles algorítmicos y geométricos clave del motor}
+\section{Estructuras de alto rendimiento, FFT en red recíproca y cotas de complejidad}
 \label{sec:detalles_implementacion}
 % =============================================================================
 
-Más allá de las ecuaciones físicas, cinco decisiones estructurales explican tanto la velocidad del programa ($>10^{4}\,\text{part/s}$ en polidisperso triclínico) como su compatibilidad con herramientas externas (LAMMPS, OVITO, \texttt{freud}).
-
-\subsection{Grilla Linked-Cell jerárquica por octavas de radio ($O(\log\lambda)$)}
+\subsection{Grilla Linked-Cell jerárquica por octavas de radio (\texorpdfstring{$O(\log\lambda)$}{O(log lambda)})}
 \label{sec:grilla_jerarquica}
 
 En una grilla Linked-Cell uniforme de paso $d \ge 2\rmax$ (Sección~\ref{sec:linked_cell}), el número de granos pequeños que pueden empaquetarse dentro de una sola celda crece como $\lambda^{3} = (\rmax/\rmin)^{3}$: para $\lambda = 10$, una sola celda puede alojar $\sim 10^{3}$ granos chicos y el chequeo en $27$ celdas degrada el costo por partícula por un factor $\sim 10^{3}$.
 
-Para eliminar este cuello de botella, \nolinkurl{HierarchicalLinkedCellH} particiona el espectro de radios $[\rmin, \rmax]$ en $L = \max\bigl(1,\, \lceil\log_2(\rmax/\rmin)\rceil\bigr)$ \textbf{octavas} con cotas superiores
+Para eliminar este cuello de botella, \nolinkurl{HierarchicalLinkedCellH} particiona $[\rmin, \rmax]$ en $L = \max\bigl(1,\, \lceil\log_2(\rmax/\rmin)\rceil\bigr)$ \textbf{octavas} con cotas superiores
 \begin{equation}
   r_{\mathrm{hi},\ell} = \min\!\bigl(\rmax,\; 2^{\ell + 1}\rmin\bigr),
   \qquad \ell = 0, \dots, L-1.
   \label{eq:octavas_radio}
 \end{equation}
-Cada nivel $\ell$ posee su propia subgrilla en coordenadas $\vect{s}$ con celdas de tamaño perpendicular $2 r_{\mathrm{hi},\ell}$ ($n_{\ell,k} = \max(1, \lfloor H_{\perp,k}/(2 r_{\mathrm{hi},\ell})\rfloor$), almacenadas de forma contigua en un único arreglo plano \texttt{head\_flat} con desplazamientos \texttt{level\_offsets}). Cada partícula se inserta en $O(1)$ únicamente en su nivel correspondiente. Al verificar solapamiento para una candidata de radio $r_c$:
+Cada nivel $\ell$ posee su subgrilla en $\vect{s}$ con celdas de tamaño perpendicular $2 r_{\mathrm{hi},\ell}$, es decir $n_{\ell,k} = \max(1, \lfloor H_{\perp,k}/(2 r_{\mathrm{hi},\ell})\rfloor)$, almacenadas de forma contigua en un único arreglo plano \nolinkurl{head_flat} con desplazamientos \nolinkurl{level_offsets}. Cada partícula se inserta en $O(1)$ en su nivel; al verificar solapamiento para una candidata de radio $r_c$:
 \begin{itemize}
-  \item En orden \emph{largest-first}, todos los niveles más finos ($\ell < \ell_{\mathrm{cand}}$) tienen contador de población \texttt{level\_count}$[\ell] = 0$ y se omiten en $O(1)$.
-  \item En todos los niveles ocupados ($\ell \ge \ell_{\mathrm{cand}}$), como $r_c \le r_{\mathrm{hi},\ell}$, se cumple $r_c + r_{\mathrm{hi},\ell} \le 2 r_{\mathrm{hi},\ell}$, de modo que el alcance~\eqref{eq:alcance_celdas} es exactamente $\Delta i_k = 1$ ($3\times 3\times 3 = 27$ celdas) y cada celda contiene $O(1)$ partículas.
+  \item En orden \emph{largest-first}, todos los niveles más finos ($\ell < \ell_{\mathrm{cand}}$) tienen contador \texttt{level\_count}$[\ell] = 0$ y se omiten en $O(1)$.
+  \item En todos los niveles ocupados ($\ell \ge \ell_{\mathrm{cand}}$), como $r_c \le r_{\mathrm{hi},\ell}$, se cumple $r_c + r_{\mathrm{hi},\ell} \le 2 r_{\mathrm{hi},\ell}$, por lo que el alcance~\eqref{eq:alcance_celdas} es exactamente $\Delta i_k = 1$ ($27$ celdas) con $O(1)$ partículas por celda.
 \end{itemize}
-El costo total de detección de solapamientos se reduce así de $O(\lambda^{3})$ a $O(\log\lambda)$.
+El costo de detección de solapamientos baja así de $O(\lambda^{3})$ a $O(\log\lambda)$.
 
-\subsection{Cola de cubetas $O(1)$ (algoritmo de Dial) con actualización perezosa}
+\subsection{Cola de cubetas \texorpdfstring{$O(1)$}{O(1)} (algoritmo de Dial) con actualización perezosa}
 \label{sec:bucket_queue}
 
-En lugar del \emph{Lazy Min-Heap} binario $O(\log N)$ (que además acumulaba entradas duplicadas en memoria), tanto \nolinkurl{argentine.py} como \nolinkurl{aggregate_builder.py} emplean una \textbf{Bucket Queue} (algoritmo de Dial) de $B = 4096$ cubetas sobre el rango útil de densidades $F \in [0, F_{\max}]$ ($F_{\max} = 2.0$, resolución $\Delta F = 2/4096 \approx 4.88\times 10^{-4}$). Cada densidad $\rho \ge 0$ se cuantiza a la cubeta entera
+En lugar del \emph{Lazy Min-Heap} binario $O(\log N)$ (que además acumulaba entradas duplicadas), tanto \nolinkurl{argentine.py}\footnote{Posteriormente a los benchmarks históricos del Capítulo~\ref{ch:estructuras_escalamiento}, \nolinkurl{argentine.py} fue migrado del \emph{Lazy Min-Heap} a la \emph{Bucket Queue} de Dial y al \emph{splatting} separable 1D, preservando \nolinkurl{LazyParentHeap} solo con fines pedagógicos.} como \nolinkurl{aggregate_builder.py} emplean una \textbf{Bucket Queue} de $B = 4096$ cubetas sobre $F \in [0, F_{\max}]$ ($F_{\max} = 2.0$, resolución $\Delta F = 2/4096 \approx 4.88\times 10^{-4}$):
 \begin{equation}
   b(\rho) = \mathrm{clamp}\!\left(\left\lfloor \rho\,\frac{B}{F_{\max}} \right\rfloor,\; 0,\; B - 1\right).
   \label{eq:bucket_map}
 \end{equation}
-Cada cubeta mantiene una lista enlazada LIFO plana (\texttt{b\_head}$[B]$, \texttt{b\_next}$[N]$) complementada por una máscara de pertenencia de 1 byte (\texttt{in\_queue}$[N] \in \{0,1\}$):
+Cada cubeta mantiene una lista enlazada LIFO plana (\texttt{b\_head}$[B]$, \texttt{b\_next}$[N]$) y una máscara de pertenencia de 1 byte (\texttt{in\_queue}$[N] \in \{0,1\}$):
 \begin{itemize}
-  \item \textbf{Cero duplicados y 5 bytes/partícula}: intentar encolar un padre ya presente (\texttt{in\_queue}$[p] = 1$) retorna inmediatamente en $O(1)$, reduciendo el consumo de RAM de $\sim 120$ bytes/partícula (heap sobredimensionado) a $5$ bytes/partícula.
-  \item \textbf{Inserción $O(1)$ y extracción $O(1)$ amortizada}: un puntero entero \texttt{min\_bucket} rastrea la menor cubeta potencialmente no vacía. Dado que la densidad $F(\vect{x})$ es monótona no decreciente (Teorema~\ref{teo:lazy_heap}), las re-inserciones perezosas solo empujan partículas hacia cubetas $b_{\mathrm{real}} > b_{\mathrm{est}}$, por lo que \texttt{min\_bucket} avanza monótonamente a lo largo de las $B$ cubetas salvo cuando una partícula nueva cae en una región más vacía.
-  \item \textbf{Invariante de corrección}: al igual que en el Teorema~\ref{teo:lazy_heap}, extraer un padre de \texttt{min\_bucket} cuyo $b_{\mathrm{real}} = b_{\mathrm{est}}$ garantiza que ningún otro padre activo tiene una densidad estrictamente inferior en más de un paso de cuantización $\Delta F \approx 5\times 10^{-4}$.
+  \item \textbf{Cero duplicados y $5$ bytes/partícula}: intentar encolar un padre ya presente (\texttt{in\_queue}$[p] = 1$) retorna en $O(1)$, bajando la memoria de la cola de $\sim 120$ bytes/partícula (heap sobredimensionado) a $5$ bytes/partícula.
+  \item \textbf{Inserción $O(1)$ y extracción $O(1)$ amortizada}: el puntero \texttt{min\_bucket} avanza monótonamente hacia cubetas mayores por la monotonicidad no decreciente de $F$ (Teorema~\ref{teo:lazy_heap}), retrocediendo solo cuando una partícula nueva cae en una región más vacía.
+  \item \textbf{Invariante de corrección}: extraer un padre de \texttt{min\_bucket} con $b_{\mathrm{real}} = b_{\mathrm{est}}$ garantiza que ningún otro padre activo tiene densidad estrictamente inferior en más de $\Delta F \approx 5\times 10^{-4}$.
 \end{itemize}
 
-\subsection{\emph{Splatting} exacto en celdas triclínicas: Cholesky $G = U D U^{\top}$, cotas elipsoidales y recurrencia de 2.\textsuperscript{o} orden}
+\subsection{\emph{Splatting} exacto en celdas triclínicas: Cholesky \texorpdfstring{$G = U D U^{\top}$}{G = U D U\textasciicircum T} y recurrencia de \texorpdfstring{2.\textsuperscript{o}}{2.o} orden}
 \label{sec:splat_cholesky}
 
 Evaluar la distancia euclídea al cuadrado $\|\vect{r} - \vect{r}_i\|_2^{2}$ en coordenadas fraccionarias $\Delta\vect{s} = \vect{s} - \vect{s}_i$ involucra el tensor métrico simétrico definido positivo $G = H^{\top} H$:
@@ -376,9 +372,16 @@ Evaluar la distancia euclídea al cuadrado $\|\vect{r} - \vect{r}_i\|_2^{2}$ en 
   \|\vect{r} - \vect{r}_i\|_2^{2} = \Delta\vect{s}^{\top} G\,\Delta\vect{s}.
   \label{eq:metrica_G}
 \end{equation}
-Recorrer un prisma envolvente en $\vect{s}$ y comprobar $\Delta\vect{s}^{\top} G\Delta\vect{s} \le r_{\mathrm{cut}}^{2}$ en cada vóxel desperdicia al menos el $47.6\,\%$ de iteraciones en esquinas (Ec.~\eqref{eq:fraccion_desperdiciada}) —y mucho más en celdas fuertemente inclinadas— además de ejecutar una llamada costosa a $\exp(\cdot)$ por vóxel.
-
-Para resolver ambos problemas simultáneamente, completamos cuadrados en~\eqref{eq:metrica_G} desde el eje más interno ($s_2$, contiguo en memoria en orden C) hacia el más externo ($s_0$), lo que equivale algebraicamente a factorizar la matriz invertida $G_{\mathrm{rev}} = P G P$ mediante la descomposición estándar de Cholesky $G_{\mathrm{rev}} = L L^{\top}$ (\nolinkurl{np.linalg.cholesky}, donde $P$ invierte los índices $(0,1,2) \mapsto (2,1,0)$). Identificando $q_2 = L_{00}^{2}$, $q_1 = L_{11}^{2}$, $q_0 = L_{22}^{2}$ y los coeficientes de cizalla $c_{21} = L_{10}/L_{00}$, $c_{20} = L_{20}/L_{00}$, $c_{10} = L_{21}/L_{11}$, la forma cuadrática~\eqref{eq:metrica_G} adopta la representación exacta
+Para evitar tanto el desperdicio de esquinas ($\ge 47.6\,\%$, Ec.~\eqref{eq:fraccion_desperdiciada}) como las llamadas a $\exp(\cdot)$ en cada vóxel, factorizamos $G$ en la forma $G = U D U^{\top}$ con $U$ triangular superior unitaria y $D$ diagonal positiva:
+\begin{equation}
+  G = U D U^{\top},
+  \qquad
+  U = \begin{pmatrix} 1 & c_{10} & c_{20} \\ 0 & 1 & c_{21} \\ 0 & 0 & 1 \end{pmatrix},
+  \qquad
+  D = \mathrm{diag}(q_0, q_1, q_2).
+  \label{eq:G_UDUt}
+\end{equation}
+En términos computacionales, esta factorización se obtiene en una sola llamada a la descomposición de Cholesky estándar sobre la matriz de índices invertidos $G_{\mathrm{rev}} = P G P = L L^{\top}$ (\nolinkurl{np.linalg.cholesky}, donde $P$ permuta $(0,1,2) \mapsto (2,1,0)$): identificando $q_2 = L_{00}^{2}$, $q_1 = L_{11}^{2}$, $q_0 = L_{22}^{2}$ y $c_{21} = L_{10}/L_{00}$, $c_{20} = L_{20}/L_{00}$, $c_{10} = L_{21}/L_{11}$, se verifica $\Delta\vect{s}^{\top} G \Delta\vect{s} = (U^{\top}\Delta\vect{s})^{\top} D (U^{\top}\Delta\vect{s})$, es decir:
 \begin{equation}
   \|H\Delta\vect{s}\|_2^{2}
   = q_0\,\Delta s_0^{2}
@@ -386,45 +389,56 @@ Para resolver ambos problemas simultáneamente, completamos cuadrados en~\eqref{
   + q_2\bigl(\Delta s_2 + c_{20}\Delta s_0 + c_{21}\Delta s_1\bigr)^{2}.
   \label{eq:cuadratica_cholesky}
 \end{equation}
-Esta identidad permite derivar dos optimizaciones exactas:
-
+Esta identidad habilita dos optimizaciones exactas:
 \begin{enumerate}
-  \item \textbf{Cotas elipsoidales exactas por fila (cero ramas internas y cero esquinas desperdiciadas)}: despejando sucesivamente cada coordenada de la desigualdad $\|H\Delta\vect{s}\|_2^{2} \le r_{\mathrm{cut}}^{2}$:
+  \item \textbf{Cotas elipsoidales exactas por fila (cero ramas internas)}: despejando sucesivamente cada coordenada de $\|H\Delta\vect{s}\|_2^{2} \le r_{\mathrm{cut}}^{2}$:
   \begin{align}
     |\Delta s_0| &\le \sqrt{\frac{r_{\mathrm{cut}}^{2}}{q_0}}, \nonumber \\
     \bigl|\Delta s_1 - (-c_{10}\Delta s_0)\bigr| &\le \sqrt{\frac{r_{\mathrm{cut}}^{2} - q_0\Delta s_0^{2}}{q_1}}, \label{eq:cotas_elipsoidales} \\
     \bigl|\Delta s_2 - (-c_{20}\Delta s_0 - c_{21}\Delta s_1)\bigr| &\le \sqrt{\frac{r_{\mathrm{cut}}^{2} - q_0\Delta s_0^{2} - q_1(\Delta s_1 + c_{10}\Delta s_0)^{2}}{q_2}}. \nonumber
   \end{align}
-  Cada fila $(k_x, k_y)$ recorre exclusivamente los índices $k_z \in [k_{z,\min}, k_{z,\max}]$ estrictamente interiores al elipsoide de corte, sin necesidad de ningún \texttt{if} dentro del bucle interno.
+  Cada fila $(k_x, k_y)$ barre exclusivamente los índices $k_z \in [k_{z,\min}, k_{z,\max}]$ estrictamente interiores al elipsoide de corte, sin ningún \texttt{if} dentro del bucle interno.
 
-  \item \textbf{Recurrencia multiplicativa de 2.\textsuperscript{o} orden en $k_z$ (cero llamadas a $\exp$ en el bucle interno)}: fijados $(k_x, k_y)$, sea $d_m \equiv \Delta s_2(k_{z,\min} + m) - \Delta s_{2,c} = d_0 + m\,\delta_2$ con paso $\delta_2 = 1/n_3$. La contribución gaussiana en el vóxel $m$-ésimo es $e_m = A\,\exp\bigl(-\frac{q_2}{2\sigma^{2}} d_m^{2}\bigr)$. Evaluando la razón entre términos consecutivos:
+  \item \textbf{Recurrencia multiplicativa de 2.\textsuperscript{o} orden en $k_z$ (cero llamadas a $\exp$ internas)}: fijados $(k_x, k_y)$, sea $d_m \equiv \Delta s_2(k_{z,\min} + m) - \Delta s_{2,c} = d_0 + m\,\delta_2$ con $\delta_2 = 1/n_3$. Para $e_m = A\,\exp\bigl(-\frac{q_2}{2\sigma^{2}} d_m^{2}\bigr)$, la razón de primer orden y la razón constante de segundo orden son
   \begin{equation}
-    \rho_m \equiv \frac{e_{m+1}}{e_m}
-    = \exp\!\left(-\frac{q_2}{2\sigma^{2}}\bigl[(d_m + \delta_2)^{2} - d_m^{2}\bigr]\right)
-    = \exp\!\left(-\frac{q_2\delta_2}{2\sigma^{2}}(2 d_m + \delta_2)\right).
-    \label{eq:ratio_1orden}
+    \rho_m \equiv \frac{e_{m+1}}{e_m} = \exp\!\left(-\frac{q_2\delta_2}{2\sigma^{2}}(2 d_m + \delta_2)\right),
+    \qquad
+    \alpha_2 \equiv \frac{\rho_{m+1}}{\rho_m} = \exp\!\left(-\frac{q_2\delta_2^{2}}{\sigma^{2}}\right) = \text{cte.}
+    \label{eq:recurrencia_2orden}
   \end{equation}
-  Tomando la razón de segundo orden entre razones consecutivas ($d_{m+1} - d_m = \delta_2$):
-  \begin{equation}
-    \frac{\rho_{m+1}}{\rho_m}
-    = \exp\!\left(-\frac{q_2\delta_2^{2}}{\sigma^{2}}\right) \equiv \alpha_2 = \text{cte.}
-    \label{eq:ratio_2orden}
-  \end{equation}
-  Así, $\alpha_2$ se calcula \emph{una sola vez por partícula}, $(e_0, \rho_0)$ una vez por fila $(k_x, k_y)$, y cada iteración contigua en $k_z$ se reduce a una suma y dos multiplicaciones en \texttt{float64} (sin deriva numérica al acumular en $F$ \texttt{float32}): $F[k_x, k_y, k_z] \mathrel{+}= e_m$, $e_{m+1} = e_m\rho_m$, $\rho_{m+1} = \rho_m\alpha_2$.
+  Así, $\alpha_2$ se calcula una vez por partícula, $(e_0, \rho_0)$ una vez por fila, y el bucle contiguo en $k_z$ ejecuta solo una suma y dos multiplicaciones en \texttt{float64} ($F[k_x, k_y, k_z] \mathrel{+}= e_m$, $e_{m+1} = e_m\rho_m$, $\rho_{m+1} = \rho_m\alpha_2$).
 \end{enumerate}
+Cuando la celda es ortogonal ($|c_{10}|, |c_{20}|, |c_{21}| < 10^{-12}$, caso de esfera, cubo y prisma con $M = I_3$), \nolinkurl{_splat_H_core} toma la ruta separable 1D precomputada en \texttt{float32} ($3K$ llamadas a $\exp$), cuyo bucle interno $F[k_x, k_y, k_z] \mathrel{+}= c_{xy}\,e_z[k_z - k_{z0}]$ carece de dependencias entre iteraciones y LLVM vectoriza automáticamente con instrucciones SIMD AVX2 FMA.
 
-Además, cuando la celda es ortogonal ($|c_{10}|, |c_{20}|, |c_{21}| < 10^{-12}$, caso de esfera, cubo y prisma con $M = I_3$), la gaussiana es exactamente separable en tres vectores 1D precomputados en \texttt{float32} ($3K$ llamadas a $\exp$ en total); el bucle interno $F[k_x, k_y, k_z] \mathrel{+}= c_{xy}\,e_z[k_z - k_{z0}]$ carece de dependencias entre iteraciones y LLVM lo vectoriza automáticamente con instrucciones SIMD AVX2 FMA.
+\subsection{Convolución gaussiana global vía FFT 3D en espacio recíproco}
+\label{sec:convolucion_fft}
 
-\subsection{Factorización QR triclínica ($R H = U$) para LAMMPS y \texttt{freud}}
+Por la propiedad de semigrupo~\eqref{eq:sigma_cuadratura}, cualquier componente isotrópica de ancho constante $\sigma_{\mathrm{conv}}$ común a todas las partículas puede aplicarse en un único paso global sobre la grilla periódica $F$ mediante transformada rápida de Fourier (\nolinkurl{convolucionar_gaussiana_fft_H} con \nolinkurl{scipy.fft.rfftn/irfftn}), exactamente bajo el mismo principio recíproco que el método \emph{Particle Mesh Ewald} (PME) en LAMMPS o GROMACS.
+
+En una celda periódica general $H$, una onda plana $\exp(i\,\vect{k}\cdot\vect{r})$ satisface la periodicidad $\exp(i\,\vect{k}\cdot(\vect{r} + \vect{a}_j)) = \exp(i\,\vect{k}\cdot\vect{r})$ para $j = 1, 2, 3$ si y solo si $\vect{k}\cdot\vect{a}_j = 2\pi m_j$ ($m_j \in \mathbb{Z}$), es decir, $H^{\top}\vect{k} = 2\pi\vect{m}$. Despejando el vector de onda recíproco y sustituyendo $\vect{r} = H\vect{s}$:
+\begin{equation}
+  \vect{k}(\vect{m}) = 2\pi\,H^{-\top}\vect{m},
+  \qquad
+  e^{i\,\vect{k}(\vect{m})\cdot\vect{r}} = e^{i\,(H^{\top}\vect{k})\cdot\vect{s}} = e^{i\,2\pi\,\vect{m}\cdot\vect{s}}.
+  \label{eq:vector_onda_H}
+\end{equation}
+En consecuencia, la DFT discreta ordinaria sobre los índices de la grilla uniforme en $\vect{s}$ proyecta \emph{exactamente} sobre los modos de la red recíproca de la celda triclínica $H$, y la convolución con $\mathcal{G}_{\sigma_{\mathrm{conv}}}$ se reduce a multiplicar cada modo por el filtro isotrópico $\widehat{\mathcal{G}}_{\sigma_{\mathrm{conv}}}(\vect{k}(\vect{m})) = \exp\!\left(-\tfrac{1}{2}\sigma_{\mathrm{conv}}^{2}\|\vect{k}(\vect{m})\|_2^{2}\right)$ en complejidad $O(N_g \log N_g)$ (independiente de $N$ y con la mitad de memoria gracias a la simetría hermítica de \texttt{rfftn}). Este enfoque resulta particularmente ventajoso en el régimen $b \gg a r_i$ (grillas muy finas con gran piso constante de suavizado), donde el \emph{splatting} directo pagaría un soporte cúbico $(b/h)^{3}$ por grano mientras que la convolución FFT absorbe la componente $b$ en un costo global único.
+
+\subsection{Factorización QR triclínica (\texorpdfstring{$R H = U$}{R H = U}) para LAMMPS y \texttt{freud}}
 \label{sec:qr_triclinica}
 
-Una matriz de celda general $H = M\,\mathrm{diag}(L_1, L_2, L_3)$ puede estar orientada arbitrariamente en $\mathbb{R}^{3}$, pero tanto el formato \texttt{dump} de LAMMPS (y OVITO) como \texttt{freud.box.Box.from\_matrix} exigen que el primer vector de red esté alineado con $+\hat{e}_x$, el segundo yazca en el plano $xy$ con componente $y > 0$, y el tercero tenga componente $z > 0$; esto es, una matriz triangular superior
+Una matriz de celda general $H = M\,\mathrm{diag}(L_1, L_2, L_3)$ puede estar orientada arbitrariamente en $\mathbb{R}^{3}$, pero tanto el formato \texttt{dump} de LAMMPS (y OVITO) como \nolinkurl{freud.box.Box.from_matrix} exigen una matriz triangular superior derecha
 \begin{equation}
   U = \begin{pmatrix} l_x & xy & xz \\ 0 & l_y & yz \\ 0 & 0 & l_z \end{pmatrix},
   \qquad l_x, l_y, l_z > 0.
   \label{eq:caja_lammps}
 \end{equation}
-Mediante la descomposición QR estándar $H = Q U$ (\nolinkurl{np.linalg.qr} en \nolinkurl{qr_triclinica}), ajustando los signos de las columnas de $Q$ y filas de $U$ con $D = \mathrm{diag}(\mathrm{sgn}(U_{00}), \mathrm{sgn}(U_{11}), \mathrm{sgn}(U_{22}))$ para garantizar $l_x, l_y, l_z > 0$, se obtiene la isometría ortogonal $R = (Q D)^{\top}$ tal que $R H = D U$ tiene exactamente la forma~\eqref{eq:caja_lammps}. Transformando las coordenadas de las partículas como $\vect{r}'_i = R\vect{r}_i$ se conservan todas las distancias euclídeas, ángulos, contactos y volúmenes ($|\det R| = 1$). Finalmente, la caja envolvente ortogonal exigida por la cabecera \texttt{ITEM: BOX BOUNDS xy xz yz} de LAMMPS se obtiene tomando los extremos sobre los $8$ vértices de la celda inclinada:
+Mediante la descomposición QR estándar $H = Q\,U_{\mathrm{qr}}$ (\nolinkurl{np.linalg.qr} en \nolinkurl{qr_triclinica}), definiendo la matriz diagonal de signos $D = \mathrm{diag}(\mathrm{sgn}((U_{\mathrm{qr}})_{00}), \mathrm{sgn}((U_{\mathrm{qr}})_{11}), \mathrm{sgn}((U_{\mathrm{qr}})_{22}))$ se obtiene la transformación ortogonal $R = (Q D)^{\top} \in O(3)$ tal que
+\begin{equation}
+  R\,H = D\,U_{\mathrm{qr}} \equiv U
+  \label{eq:qr_orientada}
+\end{equation}
+tiene exactamente la forma~\eqref{eq:caja_lammps} con $l_x, l_y, l_z > 0$. Si la base ingresada es derecha ($\det H > 0$), entonces $\det R = +1$ ($R \in SO(3)$, rotación rígida propia); si el usuario ingresa una base zurda ($\det H < 0$), imponer $l_x, l_y, l_z > 0$ produce necesariamente $\det R = -1$ (una reflexión en $O(3)$ que convierte la celda en una caja derecha válida para LAMMPS). En ambos casos, $\vect{r}'_i = R\vect{r}_i$ es una isometría que conserva exactamente todas las distancias euclídeas, ángulos, contactos y volúmenes ($|\det R| = 1$). La caja envolvente ortogonal exigida por la cabecera \texttt{ITEM: BOX BOUNDS xy xz yz} se obtiene de los extremos sobre los $8$ vértices de la celda inclinada:
 \begin{align}
   x_{\mathrm{lo,b}} &= \min(0, xy, xz, xy + xz), &
   x_{\mathrm{hi,b}} &= l_x + \max(0, xy, xz, xy + xz), \nonumber\\
@@ -432,18 +446,87 @@ Mediante la descomposición QR estándar $H = Q U$ (\nolinkurl{np.linalg.qr} en 
   y_{\mathrm{hi,b}} &= l_y + \max(0, yz), \qquad z_{\mathrm{lo,b}} = 0,\; z_{\mathrm{hi,b}} = l_z.
   \label{eq:lammps_bounds}
 \end{align}
-En \nolinkurl{TUI.py}, las propiedades de material ingresadas en el Sistema Internacional ($\rho$ en $\mathrm{kg/m^{3}}$, $Y$ en $\mathrm{Pa}$, $\gamma$ en $\mathrm{J/m^{2}}$) se exportan en el sistema \texttt{units micro} de LAMMPS ($\mu\mathrm{m}$, $\mathrm{pg}$, donde $1\,\mathrm{kg/m^{3}} = 10^{-3}\,\mathrm{pg/\mu m^{3}}$ y $m_i = \frac{4}{3}\pi r_i^{3}\rho_{\mathrm{micro}}$).
+En \nolinkurl{TUI.py}, los parámetros de material ingresados en el SI ($\rho$ en $\mathrm{kg/m^{3}}$, $Y$ en $\mathrm{Pa}$, $\gamma$ en $\mathrm{J/m^{2}}$) se exportan en \texttt{units micro} ($\mu\mathrm{m}$, $\mathrm{pg}$, con $1\,\mathrm{kg/m^{3}} = 10^{-3}\,\mathrm{pg/\mu m^{3}}$ y $m_i = \frac{4}{3}\pi r_i^{3}\rho_{\mathrm{micro}}$).
 
-\subsection{Diagnóstico homotético unificado $\Omega(\lambda)$}
+\subsection{Diagnóstico homotético unificado \texorpdfstring{$\Omega(\xi)$}{Omega(xi)}}
 \label{sec:diagnostico_homotetico}
 
-Para generalizar el diagnóstico acumulativo $M(V)$ del Capítulo~\ref{ch:fronteras} a elipsoides, cubos y paralelepípedos triclínicos en \nolinkurl{graficos_general.py}, se parametriza una familia de superficies homotéticas anidadas $\Omega(\lambda)$ con $\lambda \in [0, 1]$:
+Para generalizar el diagnóstico acumulativo $M(V)$ del Capítulo~\ref{ch:fronteras} a elipsoides, cubos y paralelepípedos triclínicos en \nolinkurl{graficos_general.py} sin colisionar con la razón de polidispersidad $\lambda = \rmax/\rmin$, se parametriza una familia de superficies homotéticas anidadas $\Omega(\xi)$ con escala adimensional $\xi \in [0, 1]$:
 \begin{equation}
-  \Omega(\lambda) =
+  \Omega(\xi) =
   \begin{cases}
-    \bigl\{\vect{c} + A\vect{u} : \|\vect{u}\|_2 \le \lambda\bigr\} & \text{(esfera / elipsoide)}, \\
-    \bigl\{H\vect{s} : \max_k |s_k - \tfrac{1}{2}| \le \tfrac{1}{2}\lambda\bigr\} & \text{(cubo / prisma / paralelepípedo)}.
+    \bigl\{\vect{c} + A\vect{u} : \|\vect{u}\|_2 \le \xi\bigr\} & \text{(esfera / elipsoide)}, \\
+    \bigl\{H\vect{s} : \max_k |s_k - \tfrac{1}{2}| \le \tfrac{1}{2}\xi\bigr\} & \text{(cubo / prisma / paralelepípedo)}.
   \end{cases}
   \label{eq:omega_homotetica}
 \end{equation}
-En todas las geometrías el volumen encerrado satisface exactamente $V(\lambda) = \lambda^{3} V_{\mathrm{dom}}$, preservando la identidad fundamental $\phi(\lambda) = \dd M / \dd V$ y la extracción insesgada de $\phi_0$ por regresión lineal de $M(V)$ en la zona \emph{bulk} $\lambda \in [0.15, \lambda_{\mathrm{excl}}]$, donde $\lambda_{\mathrm{excl}} = 1 - \rmax/L_{\mathrm{char}}$ en dominios confinados (con $L_{\mathrm{char}} = \sigma_{\min}(A)$ en elipsoides y $\tfrac{1}{2}\min_k H_{\perp,k}$ en cajas) y $\lambda_{\mathrm{excl}} = 0.99$ en cajas totalmente periódicas sin pared de exclusión.
+En todas las geometrías el volumen encerrado satisface exactamente $V(\xi) = \xi^{3} V_{\mathrm{dom}}$, preservando $\phi(\xi) = \dd M / \dd V$ y la extracción lineal de $\phi_0$ en el \emph{bulk} $\xi \in [0.15, \xi_{\mathrm{excl}}]$, donde $\xi_{\mathrm{excl}} = 1 - \rmax/L_{\mathrm{char}}$ en dominios confinados (con $L_{\mathrm{char}} = \sigma_{\min}(A)$ en elipsoides y $\tfrac{1}{2}\min_k H_{\perp,k}$ en cajas) y $\xi_{\mathrm{excl}} = 0.99$ en cajas totalmente periódicas.
+
+\subsection{Complejidad práctica \texorpdfstring{$O(N)$}{O(N)} y barrera fundamental frente a \texorpdfstring{$O(1)$}{O(1)}}
+\label{sec:cotas_complejidad}
+
+Conviene precisar el alcance exacto de la escalabilidad del motor:
+\begin{itemize}
+  \item \textbf{Complejidad del motor actual}: el bucle principal de inserción ejecuta $O(1)$ operaciones amortizadas en la \emph{Bucket Queue}, $O(\log\lambda)$ en la grilla jerárquica y $O((\sigma/h)^{3})$ en el \emph{splatting}, dando costo total $O(N\log\lambda)$ —estrictamente lineal $O(N)$ a razón de polidispersidad $\lambda$ y resolución $\sigma/h$ acotadas—. El único paso asintóticamente superlineal es el ordenamiento inicial \nolinkurl{np.sort} de los $N$ radios ($O(N\log N)$, aunque de prefactor despreciable frente al bucle geométrico; podría reducirse a $O(N)$ estricto mediante \emph{Radix Sort} sobre bits \texttt{float32}).
+  \item \textbf{Imposibilidad de alcanzar $O(1)$ respecto de $N$}: ningún algoritmo —incluyendo formulaciones continuas basadas en EDPs o FFT sobre una grilla de $N_g$ vóxeles— puede construir un empaquetamiento discreto de $N$ partículas en tiempo $O(1)$ respecto de $N$. Existen dos cotas inferiores infranqueables:
+  \begin{enumerate}
+    \item \emph{Cota de tamaño de salida}: simplemente escribir las $3N$ coordenadas finales exige al menos $\Omega(N)$ operaciones.
+    \item \emph{Barrera de Nyquist en mallas}: para resolver individualmente granos hasta $\rmin$ con paso $h \le f_h \rmin$, el volumen del dominio $V_{\mathrm{dom}} = \frac{4\pi}{3\phi}\langle r^{3}\rangle N$ obliga a emplear un número de vóxeles
+    \begin{equation}
+      N_g = \frac{V_{\mathrm{dom}}}{h^{3}} \ge \frac{4\pi}{3 f_h^{3}\phi}\,\frac{\langle r^{3}\rangle}{\rmin^{3}}\,N = \Omega(N)
+      \label{eq:barrera_nyquist}
+    \end{equation}
+    (en particular, para $f_h = 1/3$ resulta $N_g \ge \frac{36\pi}{\phi}\frac{\langle r^{3}\rangle}{\rmin^{3}}N$, de modo que incluso una única pasada sobre la grilla o una FFT $O(N_g \log N_g)$ cuesta al menos $\Omega(N)$).
+  \end{enumerate}
+\end{itemize}
+
+% =============================================================================
+\section{Comparativa arquitectónica y validación numérica del motor generalizado}
+\label{sec:validacion_motor_general}
+% =============================================================================
+
+La Tabla~\ref{tab:comparativa_arquitectura} sintetiza el salto estructural entre el motor clásico analizado en los Capítulos~\ref{ch:campo_densidad}--\ref{ch:estructuras_escalamiento} y el motor generalizado actual en \nolinkurl{aggregate_builder.py}.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\caption{Comparativa de arquitectura, memoria y complejidad entre el motor clásico (Capítulos~\ref{ch:campo_densidad}--\ref{ch:estructuras_escalamiento}) y el motor generalizado (\nolinkurl{aggregate_builder.py}).}
+\label{tab:comparativa_arquitectura}
+\begin{tabular}{p{3.5cm}p{5.2cm}p{5.6cm}}
+\toprule
+Componente & Motor clásico (Cap.\ 4--6) & Motor generalizado (\nolinkurl{aggregate_builder.py}) \\
+\midrule
+Dominio y PBC & Cubo o esfera ($M = I_3$) & Celda afín $H$ arbitraria, PBC $(p_1, p_2, p_3)$ \\
+Campo continuo $F$ & \texttt{float64} ($8\;\mathrm{B/v\acute{o}xel}$) & \texttt{float32} ($4\;\mathrm{B/v\acute{o}xel}$, $-50\,\%$ RAM, $2\times$ SIMD) \\
+Ancho de kernel $\sigma$ & Lineal $\sigma_i = \csig r_i$ & Cuadratura $\sigma(r) = \sqrt{(ar)^2 + b^2}$ analítico \\
+Cola de prioridad & Lazy Min-Heap ($O(\log N)$, $\sim 120\;\mathrm{B/part}$) & Bucket Queue de Dial ($O(1)$, $5\;\mathrm{B/part}$, $0$ dup.) \\
+Colisiones polidisp. & Linked-Cell uniforme ($O(\lambda^{3})$) & Linked-Cell jerárquica por octavas ($O(\log\lambda)$) \\
+\emph{Splatting} 3D & Caja cúbica ($47.6\,\%$ descarte), $O(K^{3})\,\exp$ & Cotas elipsoidales Cholesky + rec.\ 2.\textsuperscript{o} orden ($0\,\exp$ int.) / separable AVX2 \\
+Despacho Numba & Por grano ($\sim 1.2\,\mu\mathrm{s/grano}$ overhead) & Por bloques ($\sim 1\,\%$ por llamada), $0$ mallocs \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Dato numérico del repositorio: validación en cuatro geometrías afines.}
+Para verificar simultáneamente la exactitud geométrica, la conservación de volumen y el rendimiento del motor generalizado (\nolinkurl{aggregate_builder.py} con $\sigma(r) = \sqrt{(a_{\mathrm{opt}}r)^{2} + b^{2}}$, $\phiobj = 0.35$, $\alpha = 3$, $r \in [0.4, 1.6]\,\mu\mathrm{m}$, $T = 10^{-2}$, $n_{\mathrm{intentos}} = 32$, semilla $42$), se ejecutaron cuatro geometrías representativas: cubo periódico ($M = I_3$, $L = 30\,\mu\mathrm{m}$), celda monoclínica a $60^{\circ}$ ($M_{01} = 0.5, M_{11} = \sqrt{3}/2$), celda triclínica general ($M_{01} = 0.25, M_{02} = 0.10, M_{12} = 0.20$) y elipsoide confinado con semiejes $(1.25, 1, 0.8)\Ragg$ ($\Ragg = 20\,\mu\mathrm{m}$). Los solapamientos y $\langle Z \rangle$ se auditaron de forma independiente mediante \nolinkurl{freud.locality.AABBQuery} (\nolinkurl{graficos_general.py}).
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\caption{Dato numérico de validación del motor generalizado (\nolinkurl{aggregate_builder.py} + \nolinkurl{graficos_general.py}, $\phiobj = 0.35$, $\alpha = 3$, $r \in [0.4, 1.6]\,\mu\mathrm{m}$, semilla $42$): error relativo de volumen en $F$ ($\varepsilon_V$ de 1 grano en \texttt{float64} y total en \texttt{float32}), solapamientos, densidad \emph{bulk} $\phi_0$, coordinación y velocidad.}
+\label{tab:validacion_general}
+\begin{tabular}{lrrrrrrrrr}
+\toprule
+Geometría & $N$ & Rech. & Solap. & $\varepsilon_V$ (f64) & $\varepsilon_V$ (f32) & $\phi_0$ & $\langle Z \rangle$ & RAM [MB] & part/s \\
+\midrule
+Cubo periódico & $5569$ & $0$ & $0$ & $8.9\times 10^{-4}$ & $1.4\times 10^{-6}$ & $0.3497$ & $2.001$ & $12.9$ & $11\,269$ \\
+Monoclínica $60^{\circ}$ & $4757$ & $0$ & $0$ & $3.5\times 10^{-4}$ & $2.1\times 10^{-6}$ & $0.3474$ & $2.000$ & $9.5$ & $10\,664$ \\
+Triclínica & $5569$ & $0$ & $0$ & $1.6\times 10^{-4}$ & $1.7\times 10^{-8}$ & $0.3462$ & $2.000$ & $12.2$ & $10\,110$ \\
+Elipsoide $(1.25,1,0.8)$ & $6959$ & $0$ & $0$ & $1.0\times 10^{-4}$ & $1.3\times 10^{-6}$ & $0.3698$ & $2.000$ & $70.3$ & $10\,378$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Los resultados de la Tabla~\ref{tab:validacion_general} confirman que el motor mantiene exactamente $0$ rechazos y $0$ solapamientos físicos en todas las geometrías (incluyendo celdas oblicuas y elipsoides), conserva el volumen sólido integrado en el campo \texttt{float32} con error relativo $\le 2.1\times 10^{-6}$, alcanza la densidad objetivo en el \emph{bulk} (con la compensación esperada de piel en el elipsoide confinado, Sección~\ref{sec:diagnosticos_radiales}) y sostiene tasas superiores a $10^{4}\,\text{part/s}$ en un solo hilo CPU.
