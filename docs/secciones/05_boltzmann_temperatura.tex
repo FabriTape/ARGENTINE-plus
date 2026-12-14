@@ -3,7 +3,7 @@
 
 Una vez seleccionado el grano padre $P$ de posición $\vect{r}_P$ y radio $r_P$, el algoritmo propone $K$ posiciones candidatas sobre la esfera de contacto de radio $d_0(r_P, r_{\mathrm{cand}})$ centrada en $\vect{r}_P$, descarta las que violan el confinamiento geométrico o solapan con terceros granos, y elige una dirección final ponderada por el campo local de densidad $F$. En este capítulo se derivan la medida uniforme exacta sobre $S^{2}$, el esquema probabilístico de Boltzmann con desplazamiento numérico estable, sus regímenes límite y la evidencia empírica disponible sobre el papel físico de la temperatura $T$.
 
-\section{Muestreo uniforme sobre $S^{2}$ y cuantificación del sesgo polar}
+\section{Muestreo uniforme sobre \texorpdfstring{$S^{2}$}{S2} y cuantificación del sesgo polar}
 \label{sec:muestreo_S2}
 
 Una posición candidata en equilibrio JKR respecto del padre $P$ tiene la forma
@@ -82,7 +82,7 @@ Multiplicando numerador y denominador de la forma canónica por el factor positi
 En aritmética de doble precisión (\texttt{float64}), el menor número positivo representable antes del \emph{underflow} a cero es $\approx 2.2\times 10^{-308}$ ($e^{-709}$). En el interior del agregado ($\rho_i \approx 0.35$) y a temperatura baja ($T = 10^{-4}$), el exponente no desplazado vale $-\rho_i/T \approx -3500 < -709$: todos los términos $e^{-\rho_i/T}$ se redondean a $0.0$ y la razón $0/0$ produce \texttt{NaN}. Con el desplazamiento por $\rho_{\min}$ (equivalente al truco \emph{log-sum-exp}), el argumento $-(\rho_i - \rho_{\min})/T \le 0$ satisface $w_{i^*} = e^{0} = 1$ para todo $i^* \in \arg\min_j \rho_j$, garantizando $\sum_j w_j \ge 1$ para cualquier $T > 0$ arbitrariamente pequeño.
 \end{proof}
 
-\section{Regímenes límite y análisis dimensional de $T$}
+\section{Regímenes límite y análisis dimensional de \texorpdfstring{$T$}{T}}
 \label{sec:regimenes_T}
 
 En el exponente de~\eqref{eq:boltzmann_ruleta}, el numerador $\rho_i - \rho_{\min}$ proviene del campo $F$, que es una fracción de volumen sólido local (adimensional). Para que el argumento de la exponencial sea adimensional, \textbf{$T$ es un parámetro adimensional expresado en las mismas unidades que $F$}: mide la tolerancia típica $\Delta\rho$ respecto del mínimo local que el algoritmo acepta con probabilidad comparable a la del óptimo.
@@ -110,7 +110,7 @@ Definamos la entropía de Shannon de la selección sobre las $n_{\mathrm{cand}}$
 
 En la producción actual (\nolinkurl{generador.py}, \nolinkurl{clase_02_ensamblaje_continuo.py}) se adopta $T = 10^{-2}$: dado que las variaciones locales de $F$ entre caras de una esfera de contacto son $\Delta\rho \sim 0.02\text{--}0.10$, un valor $T = 10^{-2}$ penaliza fuertemente direcciones hacia zonas ocupadas ($e^{-5} \approx 6.7\times 10^{-3}$) mientras preserva suavidad estadística entre huecos casi degenerados ($\Delta\rho \lesssim 0.01$).
 
-\section{Evidencia empírica del rol de $T$ y limitaciones actuales}
+\section{Evidencia empírica del rol de \texorpdfstring{$T$}{T} y limitaciones actuales}
 \label{sec:evidencia_T}
 
 \paragraph{Dato numérico del repositorio (control $2\times 2$ en \texttt{tools/control\_sigma\_T.py}).}

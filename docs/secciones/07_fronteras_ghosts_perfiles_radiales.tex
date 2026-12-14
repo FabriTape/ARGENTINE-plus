@@ -39,7 +39,7 @@ con $\vect{x}_i^{(g)} = \vect{c} + \Rshell(r_{\perp,i}\cos\theta_i,\; y_i,\; r_{
 
 En el motor de producción (\nolinkurl{generar_agregado_esferico_produccion} y \nolinkurl{clase_02_ensamblaje_continuo.py}), en lugar de pre-sembrar la cáscara completa desde $t = 0$ (lo que introduciría una barrera de densidad antes de que el frente de crecimiento alcance la frontera), los \emph{ghosts} se activan \textbf{dinámicamente}: cada vez que un grano real alcanza la banda límite $\|\vect{r}_{\mathrm{nueva}} - \vect{c}\| \ge \Ragg - r_{\mathrm{cand}} - h$, se proyecta radialmente un candidato fantasma en $\vect{x}_g = \vect{c} + \Rshell\hat{u}_r$ y se acepta si $n_{\mathrm{ghost}} < N_{\mathrm{ghost,\max}}$ y su separación respecto de todos los \emph{ghosts} ya colocados supera $2 r_g$ (exclusión dura en la cáscara). En la corrida bidispersa a $\Ragg = 40\,\mu\mathrm{m}$, $\csig = 1.25$ (\texttt{notes/verificacion\_bisdisperso.md}), este mecanismo genera $n_{\mathrm{ghost}} = 1168$ (frente a $N_{\mathrm{ghost,\max}} = 2500$ para $\eta = 1$) y conserva el volumen integrado de $F$ tras la resta final con razón $0.9999958$.
 
-\section{Desplazamiento isotrópico de la semilla inicial en $r < r_0$}
+\section{Desplazamiento isotrópico de la semilla inicial en \texorpdfstring{$r < r_0$}{r < r0}}
 \label{sec:semilla_isotropa}
 
 Si en un ensamble de múltiples realizaciones la primera partícula (semilla de radio $r_0$) se colocara sistemáticamente en el centro exacto $\vect{c}$ de la esfera, el perfil radial promediado $\langle \phi(r) \rangle$ presentaría un artefacto determinista inamovible: $\phi(r) \equiv 1$ para todo $r < r_0$, seguido de un mínimo de exclusión en $r \in (r_0, 2r_0)$ y oscilaciones de función de distribución radial $g(r)$ fijadas en el origen.
@@ -57,7 +57,7 @@ Invirtiendo $u_3 = F_R(r)$ para $u_3 \sim \mathcal{U}(0,1)$ se obtiene el expone
 \end{equation}
 donde $\hat{u}(u_1, u_2)$ es la dirección isotrópica sobre $S^{2}$ de la Ec.~\eqref{eq:reconstruccion_u}. Si se empleara erróneamente $r = r_0 u_3$, la densidad volumétrica de centros divergiría como $r^{-2}$ en el origen.
 
-\section{Diagnósticos radiales $\phi(r)$: cáscaras, lente esférica y método acumulativo}
+\section{Diagnósticos radiales \texorpdfstring{$\phi(r)$}{phi(r)}: cáscaras, lente esférica y método acumulativo}
 \label{sec:diagnosticos_radiales}
 
 Evaluar con rigor si un agregado es homogéneo desde el centro hasta la superficie exige comparar tres definiciones posibles del perfil radial $\phi(r)$:
