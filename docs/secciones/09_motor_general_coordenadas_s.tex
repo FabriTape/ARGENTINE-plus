@@ -53,7 +53,7 @@ Las \textbf{coordenadas fraccionarias} $\vect{s} = (s_1, s_2, s_3)^{\top} \in [0
 El volumen físico de la celda es $V_H = |\det(H)|$ y su centro geométrico es $\vect{c} = H\bigl(\tfrac{1}{2}, \tfrac{1}{2}, \tfrac{1}{2}\bigr)^{\top}$.
 \end{definicion}
 
-\subsection{Red recíproca y derivación de las alturas perpendiculares $H_{\perp,k}$}
+\subsection{Red recíproca y derivación de las alturas perpendiculares \texorpdfstring{$H_{\perp,k}$}{H\_perp,k}}
 \label{sec:alturas_perp}
 
 En una celda oblicua (monoclínica o triclínica), la longitud $\|\vect{a}_k\|_2$ de una arista \emph{no} coincide con la distancia perpendicular entre el par de caras opuestas que barren los otros dos vectores. Confundir ambas magnitudes provoca subestimar el alcance de búsqueda de vecinos y permite que partículas invadan paredes sólidas. La distancia perpendicular exacta emerge directamente de las filas de $H^{-1}$:
@@ -153,7 +153,7 @@ En el caso esférico ($A = \Ragg I_3$), $\vect{u} = (\vect{r}-\vect{c})/\Ragg$, 
 En el motor, una candidata de radio $r_c$ se acepta dentro del elipsoide solo si $d_{\mathrm{surf}}(\vect{r}) \ge r_c$, y cuando un grano aceptado cae en la banda de frontera $d_{\mathrm{surf}} \le r_c + h_{\min}$, el \emph{ghost grain} adaptativo se sitúa sobre la normal exterior exacta en $\vect{r}_g = \vect{r}_\partial + r_g \hat{\vect{n}} = \vect{c} + A\frac{\vect{u}}{\|\vect{u}\|_2} + r_g\frac{\vect{g}}{\|\vect{g}\|_2}$, sujeto a exclusión mutua $\|\vect{r}_g - \vect{r}_{g,j}\|_2 \ge 2 r_g$ y al presupuesto $N_{\mathrm{ghost,\max}} = \lfloor 4\eta(R_{\mathrm{eq}}/r_g)^{2}\rfloor$ con $R_{\mathrm{eq}} = (3 V_{\mathrm{dom}} / (4\pi))^{1/3}$.
 
 % =============================================================================
-\section{Elección analítica de los parámetros del sistema ($n_k$, $h_{\perp,k}$, $\sigma(r)$ y $r_{\mathrm{cut}}$)}
+\section{Elección analítica de los parámetros del sistema \texorpdfstring{($n_k$, $h_{\perp,k}$, $\sigma(r)$ y $r_{\mathrm{cut}}$)}{(n\_k, h\_perp,k, sigma(r) y r\_cut)}}
 \label{sec:eleccion_parametros}
 % =============================================================================
 
@@ -170,7 +170,7 @@ La grilla de densidad $F[k_1, k_2, k_3]$ se define de forma uniforme en el espac
 \end{equation}
 El campo $F$ se almacena en precisión simple (\texttt{float32}, $4$ bytes por vóxel), requiriendo $\mathrm{RAM}_F = 4\,n_1 n_2 n_3\;\text{bytes}$ ($50\,\%$ menos memoria que \texttt{float64} y el doble de ancho vectorial SIMD en el bucle interno de \emph{splatting}).
 
-\subsection{Dependencia en cuadratura $\sigma(r) = \sqrt{(a r)^{2} + b^{2}}$ y optimización analítica de $(a, b)$}
+\subsection{Dependencia en cuadratura \texorpdfstring{$\sigma(r)=\sqrt{(a r)^2 + b^2}$}{sigma(r)=sqrt((a r)\^2 + b\^2)} y optimización analítica de \texorpdfstring{$(a,b)$}{(a,b)}}
 \label{sec:sigma_cuadratura}
 
 En el Capítulo~\ref{ch:campo_densidad} se demostró que un ancho lineal $\sigma_i = \csig r_i$ restaura la invarianza de escala de la auto-densidad $F_{\mathrm{auto}}(0)$ en sistemas polidispersos bien resueltos ($h \le 0.5\,\rmin$). Sin embargo, si se incrementa $f_h$ para reducir el consumo de RAM o si la razón de polidispersidad $\lambda = \rmax/\rmin$ obliga a emplear una grilla gruesa ($h_{\max} \gtrsim \rmin$), la ley puramente lineal hace que $\sigma(\rmin)/h_{\max}$ caiga por debajo del límite de muestreo de Nyquist: el núcleo gaussiano queda sub-muestreado entre centros de vóxeles y se pierde la conservación de masa.
@@ -241,7 +241,7 @@ En \nolinkurl{aggregate_builder.py} (\nolinkurl{sigma_opt_params} y \nolinkurl{_
   \item \emph{Régimen de grilla gruesa} (dato numérico en caja $24^{3}\,\mu\mathrm{m}^{3}$ con $f_h = 3.0$, $h = 1.26\,\mu\mathrm{m}$, $r = 0.4\,\mu\mathrm{m}$, $50$ posiciones sub-vóxel aleatorias): la ley lineal ($b = 0$) sufre un error relativo de volumen de hasta \textbf{$33.3\,\%$} (media $10.0\,\%$) por \emph{aliasing}, mientras que la ley en cuadratura ($b = 0.943\,\mu\mathrm{m}$) lo reduce $24\times$ hasta una media de \textbf{$0.27\,\%$} (máximo $1.41\,\%$, debido únicamente al recorte discreto de la esfera de soporte).
 \end{itemize}
 
-\subsection{Justificación del soporte compacto a $3\sigma$ y criterio de dispersión polidispersa}
+\subsection{Justificación del soporte compacto a \texorpdfstring{$3\sigma$}{3sigma} y criterio de dispersión polidispersa}
 \label{sec:soporte_3sigma}
 
 La normalización exacta del núcleo truncado $C(\kappa\sigma) = P_3(\kappa)^{-1}$ ya fue demostrada en la Proposición~\ref{prop:renorm_3sigma}. La elección específica del radio de corte $r_{\mathrm{cut}} = \kappa\sigma$ con $\kappa = 3$ responde al compromiso cuantitativo entre tres magnitudes:
@@ -262,7 +262,7 @@ En efecto, para $\sigma_r \sim \mu_r$ el factor $(\mu_r/\sigma_r)^{1/3} \sim 1$ 
 \end{hipotesis}
 
 % =============================================================================
-\section{Resolución exacta de condiciones periódicas (PBC) en celdas generales $H$}
+\section{Resolución exacta de condiciones periódicas (PBC) en celdas generales \texorpdfstring{$H$}{H}}
 \label{sec:pbc_general}
 % =============================================================================
 
@@ -335,7 +335,7 @@ Para mantener coherencia exacta en todo el flujo del programa, las PBC se aplica
 
 Más allá de las ecuaciones físicas, cinco decisiones estructurales explican tanto la velocidad del programa ($>10^{4}\,\text{part/s}$ en polidisperso triclínico) como su compatibilidad con herramientas externas (LAMMPS, OVITO, \texttt{freud}).
 
-\subsection{Grilla Linked-Cell jerárquica por octavas de radio ($O(\log\lambda)$)}
+\subsection{Grilla Linked-Cell jerárquica por octavas de radio \texorpdfstring{($O(\log\lambda)$)}{(O(log lambda))}}
 \label{sec:grilla_jerarquica}
 
 En una grilla Linked-Cell uniforme de paso $d \ge 2\rmax$ (Sección~\ref{sec:linked_cell}), el número de granos pequeños que pueden empaquetarse dentro de una sola celda crece como $\lambda^{3} = (\rmax/\rmin)^{3}$: para $\lambda = 10$, una sola celda puede alojar $\sim 10^{3}$ granos chicos y el chequeo en $27$ celdas degrada el costo por partícula por un factor $\sim 10^{3}$.
@@ -353,7 +353,7 @@ Cada nivel $\ell$ posee su propia subgrilla en coordenadas $\vect{s}$ con celdas
 \end{itemize}
 El costo total de detección de solapamientos se reduce así de $O(\lambda^{3})$ a $O(\log\lambda)$.
 
-\subsection{Cola de cubetas $O(1)$ (algoritmo de Dial) con actualización perezosa}
+\subsection{Cola de cubetas \texorpdfstring{$O(1)$}{O(1)} (algoritmo de Dial) con actualización perezosa}
 \label{sec:bucket_queue}
 
 En lugar del \emph{Lazy Min-Heap} binario $O(\log N)$ (que además acumulaba entradas duplicadas en memoria), tanto \nolinkurl{argentine.py} como \nolinkurl{aggregate_builder.py} emplean una \textbf{Bucket Queue} (algoritmo de Dial) de $B = 4096$ cubetas sobre el rango útil de densidades $F \in [0, F_{\max}]$ ($F_{\max} = 2.0$, resolución $\Delta F = 2/4096 \approx 4.88\times 10^{-4}$). Cada densidad $\rho \ge 0$ se cuantiza a la cubeta entera
@@ -368,7 +368,7 @@ Cada cubeta mantiene una lista enlazada LIFO plana (\texttt{b\_head}$[B]$, \text
   \item \textbf{Invariante de corrección}: al igual que en el Teorema~\ref{teo:lazy_heap}, extraer un padre de \texttt{min\_bucket} cuyo $b_{\mathrm{real}} = b_{\mathrm{est}}$ garantiza que ningún otro padre activo tiene una densidad estrictamente inferior en más de un paso de cuantización $\Delta F \approx 5\times 10^{-4}$.
 \end{itemize}
 
-\subsection{\emph{Splatting} exacto en celdas triclínicas: Cholesky $G = U D U^{\top}$, cotas elipsoidales y recurrencia de 2.\textsuperscript{o} orden}
+\subsection{\emph{Splatting} exacto en celdas triclínicas: Cholesky \texorpdfstring{$G = U D U^{\top}$}{G=UDU\^T}, cotas elipsoidales y recurrencia de 2\texorpdfstring{$^o$}{do} orden}
 \label{sec:splat_cholesky}
 
 Evaluar la distancia euclídea al cuadrado $\|\vect{r} - \vect{r}_i\|_2^{2}$ en coordenadas fraccionarias $\Delta\vect{s} = \vect{s} - \vect{s}_i$ involucra el tensor métrico simétrico definido positivo $G = H^{\top} H$:
@@ -415,7 +415,7 @@ Esta identidad permite derivar dos optimizaciones exactas:
 
 Además, cuando la celda es ortogonal ($|c_{10}|, |c_{20}|, |c_{21}| < 10^{-12}$, caso de esfera, cubo y prisma con $M = I_3$), la gaussiana es exactamente separable en tres vectores 1D precomputados en \texttt{float32} ($3K$ llamadas a $\exp$ en total); el bucle interno $F[k_x, k_y, k_z] \mathrel{+}= c_{xy}\,e_z[k_z - k_{z0}]$ carece de dependencias entre iteraciones y LLVM lo vectoriza automáticamente con instrucciones SIMD AVX2 FMA.
 
-\subsection{Factorización QR triclínica ($R H = U$) para LAMMPS y \texttt{freud}}
+\subsection{Factorización QR triclínica \texorpdfstring{($R H = U$)}{(R H = U)} para LAMMPS y \texttt{freud}}
 \label{sec:qr_triclinica}
 
 Una matriz de celda general $H = M\,\mathrm{diag}(L_1, L_2, L_3)$ puede estar orientada arbitrariamente en $\mathbb{R}^{3}$, pero tanto el formato \texttt{dump} de LAMMPS (y OVITO) como \texttt{freud.box.Box.from\_matrix} exigen que el primer vector de red esté alineado con $+\hat{e}_x$, el segundo yazca en el plano $xy$ con componente $y > 0$, y el tercero tenga componente $z > 0$; esto es, una matriz triangular superior
@@ -434,7 +434,7 @@ Mediante la descomposición QR estándar $H = Q U$ (\nolinkurl{np.linalg.qr} en 
 \end{align}
 En \nolinkurl{TUI.py}, las propiedades de material ingresadas en el Sistema Internacional ($\rho$ en $\mathrm{kg/m^{3}}$, $Y$ en $\mathrm{Pa}$, $\gamma$ en $\mathrm{J/m^{2}}$) se exportan en el sistema \texttt{units micro} de LAMMPS ($\mu\mathrm{m}$, $\mathrm{pg}$, donde $1\,\mathrm{kg/m^{3}} = 10^{-3}\,\mathrm{pg/\mu m^{3}}$ y $m_i = \frac{4}{3}\pi r_i^{3}\rho_{\mathrm{micro}}$).
 
-\subsection{Diagnóstico homotético unificado $\Omega(\lambda)$}
+\subsection{Diagnóstico homotético unificado \texorpdfstring{$\Omega(\lambda)$}{Omega(lambda)}}
 \label{sec:diagnostico_homotetico}
 
 Para generalizar el diagnóstico acumulativo $M(V)$ del Capítulo~\ref{ch:fronteras} a elipsoides, cubos y paralelepípedos triclínicos en \nolinkurl{graficos_general.py}, se parametriza una familia de superficies homotéticas anidadas $\Omega(\lambda)$ con $\lambda \in [0, 1]$:
