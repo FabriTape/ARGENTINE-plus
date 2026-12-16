@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "ARGENTINE+ - Motor de generación de medios granulares"
+type: software
+authors:
+  - given-names: Fabrizio
+    family-names: B.
+    alias: FabriTape
+repository-code: "https://github.com/FabriTape/ARGENTINE-plus"
+url: "https://github.com/FabriTape/ARGENTINE-plus"
+license: MIT
+date-released: "2026-12-10"
