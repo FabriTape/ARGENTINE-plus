@@ -162,7 +162,7 @@ En el motor, una candidata de radio $r_c$ se acepta dentro del elipsoide solo si
 sujeto a exclusión mutua $\|\vect{x}_g - \vect{x}_{g,j}\|_2 \ge 2 r_g$ y al presupuesto $N_{\mathrm{ghost,\max}} = \lfloor 4\eta(R_{\mathrm{eq}}/r_g)^{2}\rfloor$ con $R_{\mathrm{eq}} = (3 V_{\mathrm{dom}} / (4\pi))^{1/3}$.
 
 % =============================================================================
-\section{Elección analítica de los parámetros del sistema (\texorpdfstring{$n_k$, $h_{\perp,k}$, $\sigma(r)$ y $r_{\mathrm{cut}}$}{n\_k, h\_perp,k, sigma(r) y r\_cut})}
+\section{Elección analítica de los parámetros del sistema \texorpdfstring{($n_k$, $h_{\perp,k}$, $\sigma(r)$ y $r_{\mathrm{cut}}$)}{(n\_k, h\_perp,k, sigma(r) y r\_cut)}}
 \label{sec:eleccion_parametros}
 % =============================================================================
 
@@ -331,7 +331,9 @@ Las PBC se aplican de forma coordinada en cuatro subsistemas:
 \label{sec:detalles_implementacion}
 % =============================================================================
 
-\subsection{Grilla Linked-Cell jerárquica por octavas de radio (\texorpdfstring{$O(\log\lambda)$}{O(log lambda)})}
+Más allá de las ecuaciones físicas, cinco decisiones estructurales explican tanto la velocidad del programa ($>10^{4}\,\text{part/s}$ en polidisperso triclínico) como su compatibilidad con herramientas externas (LAMMPS, OVITO, \texttt{freud}).
+
+\subsection{Grilla Linked-Cell jerárquica por octavas de radio \texorpdfstring{($O(\log\lambda)$)}{(O(log lambda))}}
 \label{sec:grilla_jerarquica}
 
 En una grilla Linked-Cell uniforme de paso $d \ge 2\rmax$ (Sección~\ref{sec:linked_cell}), el número de granos pequeños que pueden empaquetarse dentro de una sola celda crece como $\lambda^{3} = (\rmax/\rmin)^{3}$: para $\lambda = 10$, una sola celda puede alojar $\sim 10^{3}$ granos chicos y el chequeo en $27$ celdas degrada el costo por partícula por un factor $\sim 10^{3}$.
@@ -364,7 +366,7 @@ Cada cubeta mantiene una lista enlazada LIFO plana (\texttt{b\_head}$[B]$, \text
   \item \textbf{Invariante de corrección}: extraer un padre de \texttt{min\_bucket} con $b_{\mathrm{real}} = b_{\mathrm{est}}$ garantiza que ningún otro padre activo tiene densidad estrictamente inferior en más de $\Delta F \approx 5\times 10^{-4}$.
 \end{itemize}
 
-\subsection{\emph{Splatting} exacto en celdas triclínicas: Cholesky \texorpdfstring{$G = U D U^{\top}$}{G = U D U\textasciicircum T} y recurrencia de \texorpdfstring{2.\textsuperscript{o}}{2.o} orden}
+\subsection{\emph{Splatting} exacto en celdas triclínicas: Cholesky \texorpdfstring{$G = U D U^{\top}$}{G = U D U\textasciicircum T}, cotas elipsoidales y recurrencia de \texorpdfstring{2.\textsuperscript{o}}{2.o} orden}
 \label{sec:splat_cholesky}
 
 Evaluar la distancia euclídea al cuadrado $\|\vect{r} - \vect{r}_i\|_2^{2}$ en coordenadas fraccionarias $\Delta\vect{s} = \vect{s} - \vect{s}_i$ involucra el tensor métrico simétrico definido positivo $G = H^{\top} H$:
@@ -424,7 +426,7 @@ En una celda periódica general $H$, una onda plana $\exp(i\,\vect{k}\cdot\vect{
 \end{equation}
 En consecuencia, la DFT discreta ordinaria sobre los índices de la grilla uniforme en $\vect{s}$ proyecta \emph{exactamente} sobre los modos de la red recíproca de la celda triclínica $H$, y la convolución con $\mathcal{G}_{\sigma_{\mathrm{conv}}}$ se reduce a multiplicar cada modo por el filtro isotrópico $\widehat{\mathcal{G}}_{\sigma_{\mathrm{conv}}}(\vect{k}(\vect{m})) = \exp\!\left(-\tfrac{1}{2}\sigma_{\mathrm{conv}}^{2}\|\vect{k}(\vect{m})\|_2^{2}\right)$ en complejidad $O(N_g \log N_g)$ (independiente de $N$ y con la mitad de memoria gracias a la simetría hermítica de \texttt{rfftn}). Este enfoque resulta particularmente ventajoso en el régimen $b \gg a r_i$ (grillas muy finas con gran piso constante de suavizado), donde el \emph{splatting} directo pagaría un soporte cúbico $(b/h)^{3}$ por grano mientras que la convolución FFT absorbe la componente $b$ en un costo global único.
 
-\subsection{Factorización QR triclínica (\texorpdfstring{$R H = U$}{R H = U}) para LAMMPS y \texttt{freud}}
+\subsection{Factorización QR triclínica \texorpdfstring{($R H = U$)}{(R H = U)} para LAMMPS y \texttt{freud}}
 \label{sec:qr_triclinica}
 
 Una matriz de celda general $H = M\,\mathrm{diag}(L_1, L_2, L_3)$ puede estar orientada arbitrariamente en $\mathbb{R}^{3}$, pero tanto el formato \texttt{dump} de LAMMPS (y OVITO) como \nolinkurl{freud.box.Box.from_matrix} exigen una matriz triangular superior derecha
