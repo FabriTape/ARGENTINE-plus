@@ -1,7 +1,7 @@
 \chapter{Mecánica de contacto cohesivo (JKR/DMT) y generalización polidispersa}
 \label{ch:contacto}
 
-La generación estática de un agregado granular cohesivo que sirva como condición inicial físicamente consistente para simulaciones de elementos discretos (DEM, por ejemplo en LAMMPS) exige determinar con exactitud microscópica la distancia de equilibrio $d_0$ entre los centros de dos granos en contacto. Colocar dos esferas en tangencia geométrica exacta ($d = R_1 + R_2$, solapamiento nulo) ignora la deformación elástica espontánea inducida por la adhesión superficial; colocarlas con un solapamiento arbitrario introduce energía potencial elástica espuria. En este capítulo se derivan desde primeros principios las relaciones constitutivas de los modelos JKR y DMT, se demuestra la equivalencia exacta entre sus formulaciones habituales, se corrige la interpretación dimensional de la Ec.~(5) de Millán et al.\ (2025), se contrasta la aritmética manual con una referencia en precisión cuádruple (128 bits) y se factoriza el problema para pares polidispersos arbitrarios.
+La generación estática de un agregado granular cohesivo que sirva como condición inicial físicamente consistente para simulaciones de elementos discretos (DEM, por ejemplo en LAMMPS) exige determinar con exactitud microscópica la distancia de equilibrio $d_0$ entre los centros de dos granos en contacto. Colocar dos esferas en tangencia geométrica exacta ($d = R_1 + R_2$, solapamiento nulo) ignora la deformación elástica espontánea inducida por la adhesión superficial; colocarlas con un solapamiento arbitrario introduce energía potencial elástica espuria. En este capítulo se derivan desde primeros principios las relaciones constitutivas de los modelos JKR y DMT, se demuestra la equivalencia exacta entre sus formulaciones habituales, se desarrolla el análisis dimensional de la Ec.~(5) de Millán et al.\ (2025) en el sistema \texttt{units micro}, se contrasta la aritmética manual frente a precisión cuádruple (\texttt{float128}), doble (\texttt{float64}) y simple (\texttt{float32}), y se factoriza el problema para pares polidispersos arbitrarios.
 
 \section{Escala micrométrica: fuerzas superficiales frente a gravedad}
 \label{sec:escala_micrometrica}
@@ -156,29 +156,52 @@ Unificando \eqref{eq:equiv_jkr_pasos} y \eqref{eq:equiv_dmt_pasos} se obtiene \e
 \end{equation}
 \end{proof}
 
-\section{Análisis dimensional, Ec.~(5) de Millán et al.\ y manejo de unidades}
+\section{Análisis dimensional en unidades \texttt{micro} y Ec.~(5) de Millán et al.}
 \label{sec:dimensional_millan}
 
 En la Ec.~(5) de Millán et al.\ (2025) aparece escrita la forma
 \begin{equation}
-  \delta_0 = \sqrt[3]{k R^*}\left(\frac{\pi\gamma}{E^*}\right)^{2/3},
+  \delta_0 = \sqrt[3]{k R^*}\left(\frac{\pi\gamma}{E^*}\right)^{2/3}.
   \label{eq:ec5_millan}
 \end{equation}
-El análisis dimensional de la Ecuación \ref{eq:ec5_millan} es:
+Para mantener una escala homogénea en toda la generación geométrica y en la exportación directa a LAMMPS, el análisis dimensional se formula íntegramente en el sistema \texttt{units micro}, cuyas unidades fundamentales son longitud en micrómetros ($\mu\mathrm{m} = 10^{-6}\,\mathrm{m}$), masa en picogramos ($\mathrm{pg} = 10^{-15}\,\mathrm{kg}$) y tiempo en microsegundos ($\mu\mathrm{s} = 10^{-6}\,\mathrm{s}$). De ellas se derivan las unidades mecánicas:
 \begin{itemize}
-  \item Longitud efectiva: $[R^*] = \mathrm{m}$.
-  \item Longitud elastocapilar $\ell_{\mathrm{ec}} \equiv \pi\gamma/E^*$: dado que $[\gamma] = \mathrm{J/m^2} = \mathrm{N/m}$ y $[E^*] = \mathrm{Pa} = \mathrm{N/m^2}$,
+  \item Fuerza: $\mathrm{pg\cdot\mu m\cdot\mu s^{-2}} = 10^{-9}\,\mathrm{N} = \mathrm{nN}$; energía: $\mathrm{pg\cdot\mu m^{2}\cdot\mu s^{-2}} = 10^{-15}\,\mathrm{J} = \mathrm{fJ}$.
+  \item Presión y módulo elástico ($Y, E^*$): $\mathrm{pg\cdot\mu m^{-1}\cdot\mu s^{-2}} = \mathrm{nN/\mu m^{2}} = 10^{3}\,\mathrm{Pa} = \mathrm{kPa}$.
+  \item Energía libre superficial ($\gamma$): $\mathrm{pg\cdot\mu s^{-2}} = \mathrm{fJ/\mu m^{2}} = \mathrm{nN/\mu m} = 10^{-3}\,\mathrm{J/m^{2}}$.
+  \item Densidad másica ($\rho$): $\mathrm{pg/\mu m^{3}} = 10^{3}\,\mathrm{kg/m^{3}}$.
+\end{itemize}
+En este sistema, el análisis dimensional de la Ecuación~\eqref{eq:ec5_millan} queda expresado directamente en micrómetros:
+\begin{itemize}
+  \item Radio efectivo: $[R^*] = \mu\mathrm{m}$.
+  \item Longitud elastocapilar $\ell_{\mathrm{ec}} \equiv \pi\gamma/E^*$:
   \begin{equation}
-    \left[\frac{\pi\gamma}{E^*}\right] = \frac{\mathrm{N\cdot m^{-1}}}{\mathrm{N\cdot m^{-2}}} = \mathrm{m}.
+    \left[\frac{\pi\gamma}{E^*}\right]
+    = \frac{\mathrm{pg\cdot\mu s^{-2}}}{\mathrm{pg\cdot\mu m^{-1}\cdot\mu s^{-2}}}
+    = \frac{\mathrm{nN\cdot\mu m^{-1}}}{\mathrm{nN\cdot\mu m^{-2}}}
+    = \mu\mathrm{m}.
   \end{equation}
-  \item Con raíz cúbica: $[\sqrt[3]{kR^*}]\cdot[\pi\gamma/E^*]^{2/3} = \mathrm{m}^{1/3}\cdot\mathrm{m}^{2/3} = \mathrm{m}$.
-
+  \item Con raíz cúbica:
+  \begin{equation}
+    \left[\sqrt[3]{kR^*}\right]\cdot\left[\frac{\pi\gamma}{E^*}\right]^{2/3}
+    = \mu\mathrm{m}^{1/3}\cdot\mu\mathrm{m}^{2/3}
+    = \mu\mathrm{m}.
+  \end{equation}
 \end{itemize}
 
-\paragraph{Convención de unidades SI vs.\ $\mu\mathrm{m}$.}
-En el motor computacional, las coordenadas espaciales y radios se expresan en micrómetros ($\mu\mathrm{m}$), mientras que $Y$ y $\gamma$ están tabulados en el SI ($\mathrm{Pa}$ y $\mathrm{J/m^2}$). Dado que $\delta_0 \propto (R^*)^{1/3}$, si se introdujera $R^*$ en $\mu\mathrm{m}$ manteniendo $\gamma/E^*$ en metros, el resultado quedaría contaminado por un factor espurio $(10^6)^{1/3} = 10^2$ (dos órdenes de magnitud de error). La regla invariante implementada en \texttt{\_d0\_jit} (\texttt{generador.py}) es convertir $R^*$ a metros ($R^*_{\mathrm{m}} = R^*_{\mu\mathrm{m}} \times 10^{-6}$), evaluar $\delta_0$ en metros y transformar al final $\delta_{0,\mu\mathrm{m}} = 10^6\,\delta_0$.
+\paragraph{Conversión desde la TUI (SI $\to$ \texttt{units micro}).}
+Desde la interfaz \texttt{TUI.py}, el usuario ingresa los parámetros físicos del material ($Y$, $\gamma$ y $\rho$) en el Sistema Internacional ($\mathrm{Pa}$, $\mathrm{J/m^{2}}$ y $\mathrm{kg/m^{3}}$), tal como suelen encontrarse tabulados en la literatura. Luego, el programa los convierte al sistema \texttt{units micro} para simplificar los cálculos y evitar conversiones repetidas en escala micrométrica:
+\begin{equation}
+  Y_{\mathrm{micro}} = 10^{-3}\,Y_{\mathrm{SI}},
+  \qquad
+  \gamma_{\mathrm{micro}} = 10^{3}\,\gamma_{\mathrm{SI}},
+  \qquad
+  \rho_{\mathrm{micro}} = 10^{-3}\,\rho_{\mathrm{SI}}.
+  \label{eq:conv_si_micro}
+\end{equation}
+Para sílice amorfa ($Y = 70\,\mathrm{GPa}$, $\gamma = 0.025\,\mathrm{J/m^{2}}$, $\rho = 2200\,\mathrm{kg/m^{3}}$) esto equivale a $Y_{\mathrm{micro}} = 7.0\times 10^{7}\,\mathrm{pg/(\mu m\cdot\mu s^{2})}$, $\gamma_{\mathrm{micro}} = 25\,\mathrm{pg/\mu s^{2}}$ y $\rho_{\mathrm{micro}} = 2.2\,\mathrm{pg/\mu m^{3}}$. Al sustituir~\eqref{eq:conv_si_micro} en la longitud elastocapilar, el cociente $\gamma_{\mathrm{micro}}/E^*_{\mathrm{micro}} = (10^{3}/10^{-3})\,(\gamma_{\mathrm{SI}}/E^*_{\mathrm{SI}}) = 10^{6}\,(\gamma_{\mathrm{SI}}/E^*_{\mathrm{SI}})$ queda automáticamente en $\mu\mathrm{m}$ y la Ec.~\eqref{eq:ec5_millan} entrega $\delta_0$ directamente en $\mu\mathrm{m}$ sin mezclar escalas (mezclar $R^*$ en $\mu\mathrm{m}$ con $\gamma/E^*$ en $\mathrm{m}$ introduciría un factor espurio $(10^{6})^{1/3} = 10^{2}$). Algebraicamente, este procedimiento es idéntico al reescalamiento interno empleado en \texttt{\_d0\_jit} (\texttt{generador.py}, \texttt{argentine.py}).
 
-\section{Verificación manual paso a paso y referencia de 128 bits}
+\section{Verificación manual y comparación de precisión (\texttt{f128}, \texttt{f64} y \texttt{f32})}
 \label{sec:verificacion_128bit}
 
 Evaluemos el par monodisperso de referencia de sílice ($R_1 = R_2 = 0.5\,\mu\mathrm{m} = 5.0\times 10^{-7}\,\mathrm{m}$, $Y = 70\times 10^9\,\mathrm{Pa}$, $\nu = 0.17$, $\gamma = 0.025\,\mathrm{J/m^2}$, JKR con $k=3$), conservando cifras suficientes en cada paso intermedio para evitar propagación de errores de redondeo:
@@ -195,8 +218,8 @@ Evaluemos el par monodisperso de referencia de sílice ($R_1 = R_2 = 0.5\,\mu\ma
   \item \textbf{Longitud elastocapilar $\ell_{\mathrm{ec}}$ y su potencia $2/3$}:
   \begin{align*}
     \frac{\pi\gamma}{E^*} &= \frac{\pi \times 0.025}{3.6041602307\times 10^{10}}
-                           \approx 2.1791445112\times 10^{-12}\,\mathrm{m},\\
-    \left(\frac{\pi\gamma}{E^*}\right)^{2/3} &\approx 1.6808398212\times 10^{-8}\,\mathrm{m}^{2/3}.
+                           \approx 2.1791433042\times 10^{-12}\,\mathrm{m},\\
+    \left(\frac{\pi\gamma}{E^*}\right)^{2/3} &\approx 1.6808302704\times 10^{-8}\,\mathrm{m}^{2/3}.
   \end{align*}
   \item \textbf{Factor geométrico}:
   \begin{equation*}
@@ -204,19 +227,15 @@ Evaluemos el par monodisperso de referencia de sílice ($R_1 = R_2 = 0.5\,\mu\ma
   \end{equation*}
   \item \textbf{Solapamiento y distancia de equilibrio}:
   \begin{align*}
-    \delta_0 &= (9.0856029642\times 10^{-3})\,(1.6808398212\times 10^{-8})\,\mathrm{m}
+    \delta_0 &= (9.0856029642\times 10^{-3})\,(1.6808302704\times 10^{-8})\,\mathrm{m}
               \approx 1.5271356487\times 10^{-10}\,\mathrm{m},\\
     d_0 &= 1.0\,\mu\mathrm{m} - 1.5271356487\times 10^{-4}\,\mu\mathrm{m}
          \approx 0.9998472864\,\mu\mathrm{m}.
   \end{align*}
 \end{enumerate}
 
-\begin{observacion}[Corrección respecto de versiones preliminares de las notas]
-En versiones preliminares de la documentación aparecía $\delta_0 \approx 1.5274\times 10^{-10}\,\mathrm{m}$ debido a un error de redondeo en el paso~3 ($1.68114\times 10^{-8}$ en lugar de $1.68084\times 10^{-8}$). Aunque la diferencia relativa es solo $1.7\times 10^{-4}$ en $\delta_0$, contrastar contra aritmética extendida elimina cualquier ambigüedad en los tests unitarios.
-\end{observacion}
-
-\paragraph{Dato numérico de referencia (128 bits).}
-La evaluación en precisión cuádruple (36 dígitos significativos, \texttt{mp.dps = 36}) ejecutada con \nolinkurl{tools/referencia_jkr_mpmath.py} y \nolinkurl{tools/verificacion_jkr_brilliantov.py} fija la referencia exacta del repositorio para $R_1 = R_2 = 0.5\,\mu\mathrm{m}$ (JKR):
+\paragraph{Comparación entre \texttt{float128}, \texttt{float64} y \texttt{float32}.}
+La evaluación en precisión cuádruple (128 bits, 36 dígitos significativos, \texttt{mp.dps = 36}) ejecutada con \nolinkurl{tools/referencia_jkr_mpmath.py} y \nolinkurl{tools/verificacion_jkr_brilliantov.py} fija la referencia exacta del repositorio para $R_1 = R_2 = 0.5\,\mu\mathrm{m}$ (JKR):
 \begin{align}
   E^*      &= 36\,041\,602\,306.6625476264030480897950777\,\mathrm{Pa}, \nonumber\\
   a_0      &= 1.0702110710114227654904062598696476\times 10^{-8}\,\mathrm{m}, \nonumber\\
@@ -224,7 +243,12 @@ La evaluación en precisión cuádruple (36 dígitos significativos, \texttt{mp.
   d_0      &= 0.99984728643513127778917617739643042\,\mu\mathrm{m}.
   \label{eq:ref_128bit}
 \end{align}
-En aritmética estándar \texttt{float64} (53 bits de mantisa, $\epsilon_{\mathrm{mach}} \approx 2.22\times 10^{-16}$), la función \texttt{\_d0\_jit} entrega $d_0 = 0.9998472864351313\,\mu\mathrm{m}$ (coincidencia hasta el 16.º dígito), lo cual demuestra que \texttt{float64} es plenamente suficiente para el cálculo interno, mientras que el verdadero peligro reside en el \emph{truncamiento decimal} al exportar coordenadas a disco (Capítulo~\ref{ch:viscoelastica}).
+Al contrastar las tres precisiones de punto flotante:
+\begin{itemize}
+  \item \textbf{\texttt{float64} frente a \texttt{float128}}: con 53 bits de mantisa ($\epsilon_{\mathrm{mach}} \approx 2.22\times 10^{-16}$), \texttt{\_d0\_jit} entrega $d_0 = 0.9998472864351313\,\mu\mathrm{m}$, coincidiendo con~\eqref{eq:ref_128bit} hasta el 16.º dígito ($|\Delta d_0|/\delta_0 \sim 10^{-13}$). Por tanto, \texttt{float64} es plenamente suficiente para el cálculo interno.
+  \item \textbf{\texttt{float32} frente a \texttt{float128} y \texttt{float64}}: con 24 bits de mantisa ($\epsilon_{\mathrm{mach}} \approx 1.19\times 10^{-7}$, $\approx 7$ cifras decimales), un par aislado en el origen ya produce $d_0^{\mathrm{f32}} = 0.99984729\,\mu\mathrm{m}$ ($|\Delta d_0| \approx 6.5\times 10^{-9}\,\mu\mathrm{m} \approx 4.2\times 10^{-5}\,\delta_0$, con resolución mínima $\mathrm{ULP}(1\,\mu\mathrm{m}) \approx 1.19\times 10^{-7}\,\mu\mathrm{m}$). Más críticamente, al almacenar coordenadas absolutas de un agregado de radio $\Ragg \sim 40\,\mu\mathrm{m}$, el espaciado en \texttt{float32} se degrada a $\mathrm{ULP}(40\,\mu\mathrm{m}) \approx 3.81\times 10^{-6}\,\mu\mathrm{m} \approx 2.5\times 10^{-2}\,\delta_0$ (equivalente a truncar $d_0$ a $\sim 5$ decimales en $\mu\mathrm{m}$), lo cual compromete la resolución del solapamiento subnanométrico $\delta_0 \approx 0.15\,\mathrm{nm}$.
+\end{itemize}
+En el Capítulo~\ref{ch:viscoelastica} se desarrolla en detalle el impacto dinámico del truncamiento decimal y de la pérdida de precisión (\texttt{float32} y exportación a texto) sobre la estabilidad del contacto cohesivo.
 
 \section{Generalización polidispersa y factorización de \texorpdfstring{$\Cmat$}{Cmat}}
 \label{sec:generalizacion_polidispersa}

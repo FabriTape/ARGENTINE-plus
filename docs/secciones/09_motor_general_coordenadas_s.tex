@@ -86,6 +86,7 @@ Cualquier punto de la cara opuesta $s_k = 1$ se escribe como $\vect{r} = \vect{a
   = \frac{\bigl|\vect{b}_k^{\top}\vect{a}_k + \sum_{j\neq k} s_j \vect{b}_k^{\top}\vect{a}_j\bigr|}{\|\vect{b}_k\|_2}
   = \frac{1}{\|\vect{b}_k\|_2}.
 \end{equation*}
+Obsérvese geométricamente que, si $\theta_k$ denota el ángulo entre la arista $\vect{a}_k$ y la normal $\hat{\vect{n}}_k$, entonces la biortogonalidad $\vect{b}_k^{\top}\vect{a}_k = \|\vect{b}_k\|_2 \|\vect{a}_k\|_2 \cos\theta_k = 1$ implica $H_{\perp,k} = 1/\|\vect{b}_k\|_2 = \|\vect{a}_k\|_2 \cos\theta_k \le \|\vect{a}_k\|_2$, con igualdad únicamente cuando la celda es ortogonal ($\theta_k = 0$).
 Análogamente, para un punto interior arbitrario $\vect{r} = H\vect{s}$, su proyección sobre $\hat{\vect{n}}_k$ mide su distancia perpendicular a la cara $s_k = 0$:
 \begin{equation*}
   d_{\perp,k}(\vect{r}) = \hat{\vect{n}}_k^{\top} (H\vect{s}) = \frac{\vect{b}_k^{\top} H\vect{s}}{\|\vect{b}_k\|_2} = \frac{s_k}{\|\vect{b}_k\|_2} = s_k H_{\perp,k}. \qedhere
@@ -223,16 +224,83 @@ Sea $\mathcal{G}_\sigma(\vect{x}) = (2\pi\sigma^{2})^{-3/2} \exp(-\|\vect{x}\|^{
 \end{teorema}
 
 \begin{proof}
-Para cualquier red cúbica de paso $\ell$ y desplazamiento $\vect{x}_0 \in \mathbb{R}^{3}$, la fórmula de sumación de Poisson tridimensional relaciona la suma en el espacio real con la suma sobre los vectores de la red recíproca $\vect{k}_{\vect{m}} = \frac{2\pi}{\ell}\vect{m}$ ($\vect{m} \in \mathbb{Z}^{3}$):
-\begin{equation*}
-  \ell^{3}\sum_{\vect{n}\in\mathbb{Z}^{3}} \mathcal{G}_\sigma(\ell\vect{n} - \vect{x}_0)
-  = \sum_{\vect{m}\in\mathbb{Z}^{3}} \widehat{\mathcal{G}}_\sigma\!\left(\frac{2\pi}{\ell}\vect{m}\right) e^{-i\frac{2\pi}{\ell}\vect{m}\cdot\vect{x}_0}
-  = 1 + \sum_{\vect{m}\neq\vect{0}} \exp\!\left(-2\pi^{2}\frac{\sigma^{2}}{\ell^{2}}\|\vect{m}\|^{2}\right)\cos\!\left(\frac{2\pi}{\ell}\vect{m}\cdot\vect{x}_0\right).
-\end{equation*}
-Dado el decaimiento superexponencial en $\|\vect{m}\|^{2}$, la desviación respecto de la unidad queda dominada por la primera capa recíproca de $6$ vecinos ($\|\vect{m}\| = 1$: $\pm\hat{e}_1, \pm\hat{e}_2, \pm\hat{e}_3$), cuyo supremo sobre $\vect{x}_0$ es exactamente $6\exp(-2\pi^{2}(\sigma/\ell)^{2})$.
+Definamos, para una red cúbica regular de paso $\ell$ y un punto arbitrario $\vect{x}_0 \in \mathbb{R}^{3}$, la suma discreta normalizada de la gaussiana $\mathcal{G}_\sigma$:
+\begin{equation}
+  S(\vect{x}_0) \equiv \ell^{3}\sum_{\vect{n}\in\mathbb{Z}^{3}} \mathcal{G}_\sigma(\ell\vect{n} - \vect{x}_0).
+  \label{eq:def_S_poisson}
+\end{equation}
+Esta magnitud tiene una interpretación física directa en los dos problemas del teorema:
 \begin{itemize}
-  \item Aplicando este resultado con $\ell = h_{\max}$ y exigiendo $6\exp(-2\pi^{2}(\sigma/h_{\max})^{2}) \le \varepsilon_0$ para todo $r > 0$ —en particular en el límite $r \to 0$ donde $\sigma(r) \to b$— se despeja directamente~\eqref{eq:b_optimo}.
-  \item Aplicándolo en el régimen de granos bien resueltos ($\sigma \approx a r$) con el espaciado medio $\ell(\phiobj) = (v(r)/\phiobj)^{1/3} = (\frac{4\pi}{3\phiobj})^{1/3} r$ y exigiendo $6\exp(-2\pi^{2}(a r/\ell)^{2}) \le \delta_{\mathrm{bulk}}$, se despeja directamente~\eqref{eq:a_optimo}. \qedhere
+  \item \emph{Muestreo en grilla} ($\ell = h_{\max}$): una partícula de volumen $v$ centrada en $\vect{x}_0$ inyecta en cada vóxel $\vect{x}_{\vect{n}} = h_{\max}\vect{n}$ el valor $v\,\mathcal{G}_\sigma(h_{\max}\vect{n} - \vect{x}_0)$. El volumen integrado por suma de Riemann es $V_{\mathrm{int}} = h_{\max}^{3}\sum_{\vect{n}} v\,\mathcal{G}_\sigma(h_{\max}\vect{n} - \vect{x}_0) = v\,S(\vect{x}_0)$, de modo que $S(\vect{x}_0) = V_{\mathrm{int}}/v$ y $|S(\vect{x}_0) - 1|$ es el \textbf{error relativo de conservación de volumen}.
+  \item \emph{Rizado en el \emph{bulk}} ($\ell = \ell(\phiobj)$): modelando un empaquetamiento homogéneo de granos de radio $r$ y volumen $v(r) = \frac{4}{3}\pi r^{3}$ como una red de paso $\ell$ con $\phiobj = v(r)/\ell^{3}$, el campo evaluado en $\vect{x}_0$ es $F(\vect{x}_0) = \sum_{\vect{n}} v(r)\,\mathcal{G}_\sigma(\ell\vect{n} - \vect{x}_0) = \frac{v(r)}{\ell^{3}}S(\vect{x}_0) = \phiobj\,S(\vect{x}_0)$, de modo que $S(\vect{x}_0) = F(\vect{x}_0)/\phiobj$ y $|S(\vect{x}_0) - 1|$ es la \textbf{amplitud relativa del rizado}.
+\end{itemize}
+
+\textbf{Paso 1: Derivación de la fórmula de sumación de Poisson 3D.}
+Como $S(\vect{x}_0)$ es periódica de período $\ell$ en cada eje cartesiano ($S(\vect{x}_0 + \ell\hat{\vect{e}}_j) = S(\vect{x}_0)$), admite un desarrollo en serie de Fourier tridimensional sobre la celda $[0, \ell)^{3}$:
+\begin{equation*}
+  S(\vect{x}_0) = \sum_{\vect{m}\in\mathbb{Z}^{3}} c_{\vect{m}}\,e^{-i\frac{2\pi}{\ell}\vect{m}\cdot\vect{x}_0},
+  \qquad
+  c_{\vect{m}} = \frac{1}{\ell^{3}}\int_{[0,\ell)^{3}} S(\vect{x}_0)\,e^{+i\frac{2\pi}{\ell}\vect{m}\cdot\vect{x}_0}\dd^{3}\vect{x}_0.
+\end{equation*}
+Sustituyendo~\eqref{eq:def_S_poisson} en $c_{\vect{m}}$, el factor $\ell^{3}$ se cancela:
+\begin{equation*}
+  c_{\vect{m}} = \sum_{\vect{n}\in\mathbb{Z}^{3}} \int_{[0,\ell)^{3}} \mathcal{G}_\sigma(\ell\vect{n} - \vect{x}_0)\,e^{+i\frac{2\pi}{\ell}\vect{m}\cdot\vect{x}_0}\dd^{3}\vect{x}_0.
+\end{equation*}
+Al efectuar el cambio de variable $\vect{u} = \ell\vect{n} - \vect{x}_0$ (con $\dd^{3}\vect{u} = \dd^{3}\vect{x}_0$ y $e^{+i\frac{2\pi}{\ell}\vect{m}\cdot(\ell\vect{n}-\vect{u})} = e^{i 2\pi\vect{m}\cdot\vect{n}} e^{-i\frac{2\pi}{\ell}\vect{m}\cdot\vect{u}} = e^{-i\frac{2\pi}{\ell}\vect{m}\cdot\vect{u}}$ porque $\vect{m}\cdot\vect{n} \in \mathbb{Z}$), la suma sobre todas las celdas trasladadas cubre exactamente todo $\mathbb{R}^{3}$ sin solapamiento:
+\begin{equation*}
+  c_{\vect{m}} = \int_{\mathbb{R}^{3}} \mathcal{G}_\sigma(\vect{u})\,e^{-i\frac{2\pi}{\ell}\vect{m}\cdot\vect{u}}\dd^{3}\vect{u}
+  = \widehat{\mathcal{G}}_\sigma\!\left(\frac{2\pi}{\ell}\vect{m}\right).
+\end{equation*}
+La transformada de Fourier de la gaussiana isotrópica factoriza en tres integrales gaussianas 1D conocidas:
+\begin{equation*}
+  \widehat{\mathcal{G}}_\sigma(\vect{k})
+  = \prod_{j=1}^{3} \int_{-\infty}^{\infty} \frac{1}{\sqrt{2\pi}\,\sigma}\,e^{-u_j^{2}/(2\sigma^{2})} e^{-i k_j u_j}\dd u_j
+  = \prod_{j=1}^{3} e^{-\frac{1}{2}\sigma^{2} k_j^{2}}
+  = \exp\!\left(-\frac{1}{2}\sigma^{2}\|\vect{k}\|^{2}\right).
+\end{equation*}
+Evaluando en $\vect{k}_{\vect{m}} = \frac{2\pi}{\ell}\vect{m}$ (luego $\frac{1}{2}\sigma^{2}\|\vect{k}_{\vect{m}}\|^{2} = 2\pi^{2}\frac{\sigma^{2}}{\ell^{2}}\|\vect{m}\|^{2}$), separando el modo constante $\vect{m}=\vect{0}$ ($\widehat{\mathcal{G}}_\sigma(\vect{0}) = 1$) y agrupando cada par $+\vect{m}$ y $-\vect{m}$ (usando $e^{-i\alpha} + e^{+i\alpha} = 2\cos\alpha$ para cancelar la parte imaginaria), se obtiene exactamente la identidad de Poisson 3D:
+\begin{equation}
+  S(\vect{x}_0)
+  = \ell^{3}\sum_{\vect{n}\in\mathbb{Z}^{3}} \mathcal{G}_\sigma(\ell\vect{n} - \vect{x}_0)
+  = 1 + \sum_{\vect{m}\neq\vect{0}} \exp\!\left(-2\pi^{2}\frac{\sigma^{2}}{\ell^{2}}\|\vect{m}\|^{2}\right)\cos\!\left(\frac{2\pi}{\ell}\vect{m}\cdot\vect{x}_0\right).
+  \label{eq:poisson_3d_explicita}
+\end{equation}
+
+\textbf{Paso 2: Aproximación por primera capa recíproca (origen del factor $6$).}
+Debido al decaimiento superexponencial en $\|\vect{m}\|^{2} = m_1^{2} + m_2^{2} + m_3^{2}$, la serie en~\eqref{eq:poisson_3d_explicita} está dominada por los vectores enteros no nulos de mínima norma, $\|\vect{m}\|^{2} = 1$, que son exactamente los \textbf{$6$ vecinos} axiales $\{(\pm 1,0,0),\, (0,\pm 1,0),\, (0,0,\pm 1)\}$. La segunda capa ($\|\vect{m}\|^{2} = 2$, $12$ vecinos) tiene un exponente doble y resulta despreciable (para $\sigma/\ell = 0.7466$, la primera capa aporta $10^{-4}$ frente a apenas $3.3\times 10^{-9}$ de la segunda). Como $|\cos(\cdots)| \le 1$ y el máximo $+1$ se alcanza simultáneamente en los $6$ términos cuando $\vect{x}_0 = \vect{0}$, resulta la cota dominante
+\begin{equation}
+  \max_{\vect{x}_0} \bigl|S(\vect{x}_0) - 1\bigr| \approx 6 \exp\!\left(-2\pi^{2}\left(\frac{\sigma}{\ell}\right)^{2}\right).
+  \label{eq:cota_6_poisson}
+\end{equation}
+
+\textbf{Paso 3: Despeje algebraico explícito de $b$ y $a$.}
+\begin{itemize}
+  \item \emph{Piso óptimo $b$}: fijando $\ell = h_{\max}$ en~\eqref{eq:cota_6_poisson} e imponiendo la cota $\varepsilon_{\mathrm{alias}} \le \varepsilon_0$:
+  \begin{align*}
+    6 \exp\!\left(-2\pi^{2}\left(\frac{\sigma}{h_{\max}}\right)^{2}\right) \le \varepsilon_0
+    &\;\Longleftrightarrow\;
+    \exp\!\left(-2\pi^{2}\left(\frac{\sigma}{h_{\max}}\right)^{2}\right) \le \frac{\varepsilon_0}{6} \\
+    &\;\Longleftrightarrow\;
+    -2\pi^{2}\left(\frac{\sigma}{h_{\max}}\right)^{2} \le \ln\!\left(\frac{\varepsilon_0}{6}\right) = -\ln\!\left(\frac{6}{\varepsilon_0}\right) \\
+    &\;\Longleftrightarrow\;
+    \left(\frac{\sigma}{h_{\max}}\right)^{2} \ge \frac{1}{2\pi^{2}}\ln\!\left(\frac{6}{\varepsilon_0}\right) \\
+    &\;\Longleftrightarrow\;
+    \sigma \ge \frac{h_{\max}}{\pi}\sqrt{\frac{1}{2}\ln\!\left(\frac{6}{\varepsilon_0}\right)}.
+  \end{align*}
+  Como $\sigma(r) = \sqrt{(ar)^{2} + b^{2}} \ge b$ para todo $r > 0$ (y $\sigma(r) \to b$ cuando $r \to 0^{+}$), exigir que esta cota valga uniformemente para cualquier radio determina directamente $b = c_h(\varepsilon_0)\,h_{\max}$ en~\eqref{eq:b_optimo}.
+
+  \item \emph{Pendiente óptima $a$}: en el \emph{bulk}, un cubo de lado $\ell$ que aloja en promedio un grano de volumen $v(r) = \frac{4}{3}\pi r^{3}$ satisface $\phiobj = \frac{v(r)}{\ell^{3}} = \frac{4\pi r^{3}}{3\ell^{3}}$, de donde
+  \begin{equation*}
+    \frac{\ell}{r} = \left(\frac{4\pi}{3\phiobj}\right)^{1/3}.
+  \end{equation*}
+  En el régimen de granos bien resueltos ($a r \gg b$, luego $\sigma(r) \approx a r$), exigir $6\exp\!\bigl(-2\pi^{2}(a r/\ell)^{2}\bigr) \le \delta_{\mathrm{bulk}}$ conduce con los mismos pasos algebraicos a
+  \begin{equation*}
+    \frac{a r}{\ell} \ge \frac{1}{\pi}\sqrt{\frac{1}{2}\ln\!\left(\frac{6}{\delta_{\mathrm{bulk}}}\right)}
+    \;\Longleftrightarrow\;
+    a \ge \frac{\ell}{r}\cdot\frac{1}{\pi}\sqrt{\frac{1}{2}\ln\!\left(\frac{6}{\delta_{\mathrm{bulk}}}\right)}
+    = \left(\frac{4\pi}{3\phiobj}\right)^{1/3}\frac{1}{\pi}\sqrt{\frac{1}{2}\ln\!\left(\frac{6}{\delta_{\mathrm{bulk}}}\right)},
+  \end{equation*}
+  obteniéndose exactamente~\eqref{eq:a_optimo}. \qedhere
 \end{itemize}
 \end{proof}
 
@@ -240,12 +308,28 @@ Dado el decaimiento superexponencial en $\|\vect{m}\|^{2}$, la desviación respe
 La cota~\eqref{eq:error_alias_poisson} es exacta para redes ortogonales y constituye una aproximación válida para inclinaciones moderadas en celdas triclínicas: bajo cizallas severas, vectores recíprocos diagonales como $\vect{m} = (1, 0, -1)^{\top}$ pueden poseer norma $\|2\pi H^{-\top}\mathrm{diag}(\vect{n})\vect{m}\|_2$ inferior a $2\pi/h_{\max}$, incrementando ligeramente el \emph{aliasing} respecto de~\eqref{eq:error_alias_poisson}.
 \end{observacion}
 
-\paragraph{Consistencia analítica y verificación numérica.}
-Al evaluar~\eqref{eq:a_optimo} en el régimen de producción $\phiobj = 0.35$ con rizado $\delta_{\mathrm{bulk}} = 2\,\%$, resulta $(4\pi/(3\cdot 0.35))^{1/3} = 2.2874$ y $\frac{1}{\pi}\sqrt{\frac{1}{2}\ln 300} = 0.5376$, lo que predice
-\begin{equation}
-  a_{\mathrm{opt}}(\phiobj = 0.35,\, \delta_{\mathrm{bulk}} = 0.02) = 1.2296 \approx 1.25.
-  \label{eq:a_opt_numerico}
-\end{equation}
+\paragraph{Evaluación numérica paso a paso y consistencia empírica.}
+Sustituyendo los valores de producción en~\eqref{eq:b_optimo} y~\eqref{eq:a_optimo}:
+\begin{itemize}
+  \item \textbf{Cálculo de $c_h$ ($\varepsilon_0 = 10^{-4}$)}:
+  \begin{equation*}
+    \frac{6}{\varepsilon_0} = 6\times 10^{4}, \qquad
+    \ln(6\times 10^{4}) \approx 11.00210, \qquad
+    c_h = \frac{\sqrt{11.00210 / 2}}{\pi} = \frac{2.34543}{\pi} \approx 0.7466.
+  \end{equation*}
+  \item \textbf{Cálculo de $a_{\mathrm{opt}}$ ($\phiobj = 0.35$, $\delta_{\mathrm{bulk}} = 0.02$)}:
+  \begin{align*}
+    \frac{\ell}{r} &= \left(\frac{4\pi}{3 \times 0.35}\right)^{1/3} = (11.9680)^{1/3} \approx 2.28739, \\
+    \frac{1}{\pi}\sqrt{\frac{1}{2}\ln\!\left(\frac{6}{0.02}\right)}
+      &= \frac{1}{\pi}\sqrt{\frac{\ln 300}{2}} = \frac{\sqrt{2.85189}}{\pi} = \frac{1.68875}{\pi} \approx 0.53755,
+  \end{align*}
+  cuyo producto predice
+  \begin{equation}
+    a_{\mathrm{opt}}(\phiobj = 0.35,\, \delta_{\mathrm{bulk}} = 0.02)
+    = 2.28739 \times 0.53755 \approx 1.2296 \approx 1.25.
+    \label{eq:a_opt_numerico}
+  \end{equation}
+\end{itemize}
 Esta predicción desde primeros principios coincide en un $1.6\,\%$ con el óptimo empírico $\csig = 1.25$ hallado por barrido en la Tabla~\ref{tab:barrido_csigma} y satisface además las dos cotas físicas básicas: (i) el \textbf{umbral de fusión unimodal} entre dos granos iguales en contacto a distancia $2r$, donde $g(x) = e^{-(x-r)^{2}/(2\sigma^{2})} + e^{-(x+r)^{2}/(2\sigma^{2})}$ verifica $g''(0) = \frac{2}{\sigma^{2}}e^{-r^{2}/(2\sigma^{2})}(r^{2}/\sigma^{2} - 1) \le 0 \iff a \ge 1$; y (ii) la cota de auto-densidad~\eqref{eq:F_auto_invariante}, $F_{\mathrm{auto}}(0) \approx 0.2740/a^{3} \approx 0.147 < \phiobj$.
 
 En \nolinkurl{aggregate_builder.py} (\nolinkurl{sigma_opt_params} y \nolinkurl{_sigma_quad_jit}), el control en grilla gruesa ($24^{3}\,\mu\mathrm{m}^{3}$, $f_h = 3.0$, $h = 1.26\,\mu\mathrm{m}$, $r = 0.4\,\mu\mathrm{m}$, $50$ posiciones sub-vóxel aleatorias) confirma la eficacia del piso $b$: la ley lineal ($b = 0$) sufre un error relativo de volumen de hasta \textbf{$33.3\,\%$} (media $10.0\,\%$) por \emph{aliasing}, mientras que la ley en cuadratura ($b = 0.943\,\mu\mathrm{m}$) lo reduce $24\times$ hasta una media de \textbf{$0.27\,\%$} (máximo $1.41\,\%$).

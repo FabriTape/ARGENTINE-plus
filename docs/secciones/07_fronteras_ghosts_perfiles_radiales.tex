@@ -8,9 +8,9 @@ A diferencia de una caja periódica infinita, un agregado esférico aislado de r
 
 Para cualquier grano real situado a distancia $r$ del centro con $r > \Ragg - 3\sigma_i$, una fracción apreciable del soporte esférico de su kernel gaussiano sobresale al exterior vacío ($r > \Ragg$), donde no existen otros granos reales. En consecuencia, el campo $F$ cae abruptamente hacia la frontera (hasta menos de la mitad de su valor de \emph{bulk}). Como el \emph{Lazy Min-Heap} selecciona siempre al padre de menor densidad en $F$, esa depresión periférica actúa como un atractor espurio que concentra el crecimiento sobre la superficie exterior y vacía el interior del agregado.
 
-Para restaurar localmente un entorno homogéneo en la frontera, Millán et al.\ (2025) introducen partículas virtuales denominadas \textbf{\emph{ghost grains}}. En \textbf{ARGENTINE+} su comportamiento queda formalizado por cuatro reglas estrictas:
+Para restaurar localmente un entorno homogéneo en la frontera, Millán et al.\ (2025) introducen partículas virtuales denominadas \textbf{\emph{ghost grains}}. En \textbf{ARGENTINE+} su comportamiento queda formalizado por cuatro reglas:
 
-\begin{regla}[Las cuatro reglas estrictas de los \emph{ghost grains}]
+\begin{regla}
 \label{regla:ghosts}
 Sea $\Rshell = \Ragg + r_g$ el radio de la cáscara fantasma (con radio representativo $r_g = r_\ell$ en bidisperso o $r_g = \rmax$ en polidisperso) y $\eta \in (0, 1]$ el parámetro de cobertura superficial (\texttt{cobertura\_ghosts}):
 \begin{enumerate}

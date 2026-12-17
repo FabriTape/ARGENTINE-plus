@@ -22,6 +22,8 @@
 \usepackage{caption}
 \usepackage[margin=2.5cm]{geometry}
 \usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,babel}
 \usepackage[colorlinks=true,
             linkcolor=blue!55!black,
             citecolor=teal!55!black,
@@ -105,8 +107,8 @@ Magnitud & Símbolo & Unidades / convención \\
 Radio del agregado esférico / lado de caja & $\Ragg$, $\Lbox$ & $\mu\mathrm{m}$ \\
 Dominio continuo de radios / especies bidispersas & $[\rmin,\rmax]$, $r_s, r_\ell$ & $\mu\mathrm{m}$; razón $\lambda = \rmax/\rmin$ \\
 Exponente de la ley de Pareto truncada & $\alpha$ & adimensional ($\alpha = 3$ en producción) \\
-Fracción de empaquetamiento objetivo / simulada / \emph{bulk} & $\phiobj$, $\phisim$, $\phi_0$ & adimensional \\
-Propiedades de sílice (Young, Poisson, sup., densidad) & $Y$, $\nu$, $\gamma$, $\rho$ & SI ($\mathrm{Pa}$, $1$, $\mathrm{J/m^2}$, $\mathrm{kg/m^3}$) \\
+Fracción de empaquetamiento objetivo / simulada / de \emph{bulk} (interior homogéneo) & $\phiobj$, $\phisim$, $\phi_0$ & adimensional \\
+Propiedades de sílice (Young, Poisson, sup., densidad) & $Y$, $\nu$, $\gamma$, $\rho$ & SI en TUI; convertidas a \texttt{units micro} ($\mathrm{pg}, \mu\mathrm{m}, \mu\mathrm{s}$) \\
 Propiedades efectivas del par en contacto & $E^*$, $R^*$, $m^*$ & SI ($\mathrm{Pa}$, $\mathrm{m}$, $\mathrm{kg}$) \\
 Radio de contacto, solapamiento y distancia de equilibrio & $a_0$, $\delta_0$, $d_0$ & SI en derivación; $\mu\mathrm{m}$ en geometría \\
 Constante adhesiva y constante de material & $k \in \{3,9\}$, $\Cmat$ & $k=3$ (JKR), $k=9$ (DMT); $[\Cmat]=\mathrm{m}^2$ \\
@@ -132,8 +134,10 @@ Cobertura superficial y radio de \emph{ghost grains} & $\eta$, $r_g$, $\Rshell$ 
 \input{secciones/08_red_contactos_coordinacion}
 \input{secciones/09_motor_general_coordenadas_s}
 
-% --- Apéndice y referencias ---
+% --- Apéndices y referencias ---
 \appendix
+\input{secciones/apendice_min_heap}
+\input{secciones/apendice_muestreo_esfera}
 \input{secciones/apendice_mapa_codigo}
 \input{secciones/referencias}
 

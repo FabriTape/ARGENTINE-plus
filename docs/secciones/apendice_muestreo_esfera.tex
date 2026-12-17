@@ -1,0 +1,55 @@
+\chapter{Derivación del muestreo uniforme sobre \texorpdfstring{$S^{2}$}{S2} y cuantificación del sesgo polar}
+\label{app:muestreo_S2}
+
+Este apéndice desarrolla la derivación exacta de la medida isotrópica sobre la esfera unitaria $S^{2}$ empleada en el Capítulo~\ref{ch:boltzmann} para proponer direcciones candidatas alrededor del grano padre, y cuantifica el sesgo polar que aparece cuando se muestrea uniformemente la colatitud $\theta$.
+
+\section{Medida isotrópica sobre \texorpdfstring{$S^{2}$}{S2} (parametrización de Arquímedes/Marsaglia)}
+\label{sec:app_medida_S2}
+
+Una posición candidata en equilibrio JKR respecto del padre $P$ de centro $\vect{r}_P$ se escribe como
+\begin{equation}
+  \vect{r}_{\mathrm{cand}} = \vect{r}_P + d_0\,\hat{u},
+  \qquad
+  \hat{u} = (\sin\theta\cos\varphi,\; \sin\theta\sin\varphi,\; \cos\theta) \in S^{2},
+  \label{eq:pos_cand_esfera}
+\end{equation}
+donde $\theta \in [0,\pi]$ es la colatitud y $\varphi \in [0, 2\pi)$ el acimut. Para que el crecimiento del agregado sea estrictamente isotrópico (invariante bajo rotaciones $SO(3)$), la probabilidad de generar $\hat{u}$ dentro de un elemento de área superficial $\dd\Omega$ sobre la esfera unitaria debe ser proporcional a $\dd\Omega$:
+\begin{equation}
+  p_{\Omega}(\theta, \varphi)\dd\Omega = \frac{1}{4\pi}\dd\Omega
+  = \frac{1}{4\pi}\sin\theta\dd\theta\dd\varphi
+  = \frac{1}{4\pi}\bigl(-\dd(\cos\theta)\bigr)\dd\varphi.
+  \label{eq:jacobiano_S2}
+\end{equation}
+Introduciendo el cambio de variable $z = \cos\theta \in [-1, 1]$ ($\dd z = -\sin\theta\dd\theta$), el jacobiano $\sin\theta$ se absorbe exactamente y la densidad conjunta factoriza en dos distribuciones uniformes independientes:
+\begin{equation}
+  p(z, \varphi) = \frac{1}{2}\cdot\frac{1}{2\pi},
+  \qquad
+  z \sim \mathcal{U}(-1, 1),
+  \qquad
+  \varphi \sim \mathcal{U}(0, 2\pi).
+  \label{eq:arquimedes_marsaglia}
+\end{equation}
+A partir de $(z, \varphi)$, la reconstrucción cartesiana de $\hat{u}$ (parametrización de Arquímedes/Marsaglia, implementada en \texttt{muestrear\_esfera\_unitaria} y \texttt{\_proponer\_candidata\_confinada\_jit}) es puramente algebraica en $z$ y evita evaluar funciones trigonométricas inversas ($\arccos$):
+\begin{equation}
+  r_\perp = \sqrt{1 - z^{2}}, \qquad
+  \hat{u} = (r_\perp\cos\varphi,\; r_\perp\sin\varphi,\; z).
+  \label{eq:reconstruccion_u}
+\end{equation}
+
+\section{Cuantificación del sesgo polar bajo muestreo uniforme en \texorpdfstring{$\theta$}{theta}}
+\label{sec:app_sesgo_polar}
+
+Si, en cambio, se eligiera erróneamente $\theta \sim \mathcal{U}(0,\pi)$ y $\varphi \sim \mathcal{U}(0,2\pi)$, la densidad conjunta en coordenadas angulares sería $q(\theta,\varphi) = \frac{1}{2\pi^{2}}$. Al expresarla por unidad de ángulo sólido $\dd\Omega = \sin\theta\dd\theta\dd\varphi$, la densidad superficial resultante sobre $S^{2}$ es
+\begin{equation}
+  q_{\Omega}(\theta, \varphi) = \frac{q(\theta, \varphi)}{\sin\theta}
+  = \frac{1}{2\pi^{2}\sin\theta},
+  \label{eq:sesgo_polar}
+\end{equation}
+que \textbf{diverge como $\theta^{-1}$} en el polo norte ($\theta \to 0$) y como $(\pi - \theta)^{-1}$ en el polo sur ($\theta \to \pi$). Cuantitativamente, en los dos casquetes polares simétricos definidos por $\theta \in [0, \theta_0] \cup [\pi - \theta_0, \pi]$, las probabilidades acumuladas bajo ambos esquemas valen:
+\begin{equation}
+  P_{\mathrm{unif}\,\theta}(\text{casquetes}) = \frac{2\theta_0}{\pi},
+  \qquad
+  P_{\mathrm{isotr}}(\text{casquetes}) = 1 - \cos\theta_0.
+  \label{eq:casquetes_sesgo}
+\end{equation}
+Para $\theta_0 = 15^{\circ} = \pi/12$, la fracción real de área superficial es $1 - \cos(15^{\circ}) \approx 3.41\,\%$, mientras que el muestreo uniforme en $\theta$ deposita allí el $2(\pi/12)/\pi = 16.67\,\%$ de las candidatas (una sobrerrepresentación de $4.89\times$; para $\theta_0 = 5^{\circ}$ alcanza $14.6\times$). En un agregado granular, ese sesgo imprimiría una anisotropía axial artificial a lo largo del eje $z$.

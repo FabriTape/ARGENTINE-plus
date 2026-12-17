@@ -1,0 +1,298 @@
+\chapter{Estructura y operaciones del \emph{Min-Heap} binario}
+\label{app:min_heap}
+
+En \textbf{ARGENTINE+}, cada paso de crecimiento selecciona como grano padre al candidato situado en la región de menor densidad local $F$. Para mantener un acceso eficiente al mínimo sin recorrer linealmente todas las partículas activas en cada paso ($O(N)$), el motor emplea una cola de prioridad implementada como un \textbf{\emph{Min-Heap} binario plano} junto con su variante perezosa (\emph{Lazy Min-Heap}). Este apéndice describe primero la estructura de datos base y sus operaciones elementales de inserción y extracción, define luego el algoritmo \emph{Lazy Min-Heap} y sus nodos $(\rho_{\mathrm{guard}}, q)$, y demuestra finalmente la optimización y corrección exacta del método.
+
+\section{Definición y representación en arreglos planos}
+\label{sec:app_minheap_def}
+
+Un \emph{Min-Heap} binario de tamaño $H$ es un \textbf{árbol binario completo} (todos los niveles están completamente llenos salvo eventualmente el último, que se completa de izquierda a derecha) que satisface el \textbf{invariante de orden de mínimo}: la clave (densidad local $\rho$) almacenada en cualquier nodo padre es siempre menor o igual que las claves de sus hijos,
+\begin{equation}
+  \rho(\text{padre}) \le \rho(\text{hijo izq.}), \qquad
+  \rho(\text{padre}) \le \rho(\text{hijo der.}).
+  \label{eq:app_invariante_heap}
+\end{equation}
+Como consecuencia inmediata de~\eqref{eq:app_invariante_heap}, el elemento con la menor densidad de toda la estructura reside siempre en la \textbf{raíz} del árbol (costo de consulta $O(1)$). Nótese que no existe relación de orden obligatoria entre nodos hermanos (izquierdo y derecho) ni entre ramas distintas.
+
+Por ser un árbol binario completo, no se requieren punteros dinámicos: el árbol se almacena de manera contigua en dos arreglos planos paralelos indexados desde $0$, \texttt{heap\_dens}$[0\dots H-1]$ (claves $\rho$ en \texttt{float64}) y \texttt{heap\_idxs}$[0\dots H-1]$ (identificadores de partícula en \texttt{int32}). Para cualquier nodo en la posición $i \in \{0,\dots,H-1\}$, las relaciones de parentesco se calculan con aritmética entera en $O(1)$:
+\begin{equation}
+  \text{padre}(i) = \left\lfloor \frac{i - 1}{2} \right\rfloor \;\; (i > 0), \qquad
+  \text{hijo\_izq}(i) = 2i + 1, \qquad
+  \text{hijo\_der}(i) = 2i + 2.
+  \label{eq:app_indices_heap}
+\end{equation}
+La Figura~\ref{fig:app_heap_estructura} ilustra la correspondencia biyectiva entre el árbol binario y su representación en memoria contigua.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    node_heap/.style={circle, draw=blue!55!black, fill=blue!8, thick, minimum size=8.5mm, inner sep=1pt, font=\small},
+    root_heap/.style={circle, draw=teal!60!black, fill=teal!15, very thick, minimum size=8.5mm, inner sep=1pt, font=\small\bfseries},
+    idx_lbl/.style={font=\scriptsize\ttfamily, text=gray!70!black},
+    arr_cell/.style={draw=blue!55!black, fill=blue!6, minimum width=1.15cm, minimum height=0.68cm, font=\small},
+    arr_root/.style={draw=teal!60!black, fill=teal!15, minimum width=1.15cm, minimum height=0.68cm, font=\small\bfseries},
+    edge_style/.style={draw=blue!45!black, thick}
+  ]
+    % --- Arbol binario (izquierda) ---
+    \node[root_heap] (n0) at (0, 2.2) {$0.16$};
+    \node[idx_lbl, above=1pt of n0] {i=0 (raíz)};
+
+    \node[node_heap] (n1) at (-1.8, 1.0) {$0.28$};
+    \node[idx_lbl, left=2pt of n1] {i=1};
+
+    \node[node_heap] (n2) at (1.8, 1.0) {$0.21$};
+    \node[idx_lbl, right=2pt of n2] {i=2};
+
+    \node[node_heap] (n3) at (-2.7, -0.3) {$0.35$};
+    \node[idx_lbl, below=1pt of n3] {i=3};
+
+    \node[node_heap] (n4) at (-0.9, -0.3) {$0.42$};
+    \node[idx_lbl, below=1pt of n4] {i=4};
+
+    \node[node_heap] (n5) at (0.9, -0.3) {$0.31$};
+    \node[idx_lbl, below=1pt of n5] {i=5};
+
+    \draw[edge_style] (n0) -- (n1);
+    \draw[edge_style] (n0) -- (n2);
+    \draw[edge_style] (n1) -- (n3);
+    \draw[edge_style] (n1) -- (n4);
+    \draw[edge_style] (n2) -- (n5);
+
+    % --- Arreglo plano (derecha) ---
+    \node[font=\small\bfseries, anchor=west] at (3.7, 2.25) {Arreglo plano \texttt{heap\_dens} ($H=6$):};
+
+    \node[arr_root] (a0) at (4.3, 1.25) {$0.16$};
+    \node[arr_cell] (a1) at (5.45, 1.25) {$0.28$};
+    \node[arr_cell] (a2) at (6.60, 1.25) {$0.21$};
+    \node[arr_cell] (a3) at (7.75, 1.25) {$0.35$};
+    \node[arr_cell] (a4) at (8.90, 1.25) {$0.42$};
+    \node[arr_cell] (a5) at (10.05, 1.25) {$0.31$};
+
+    \foreach \k/\nd in {0/a0, 1/a1, 2/a2, 3/a3, 4/a4, 5/a5} {
+      \node[idx_lbl, below=2pt of \nd] {[\k]};
+    }
+
+    % Flechas de relaciones padre->hijos en el arreglo
+    \draw[->, >=Stealth, teal!60!black, thick] (a0.north) to[bend left=38] node[above, font=\scriptsize] {$2i+1$} (a1.north);
+    \draw[->, >=Stealth, teal!60!black, thick] (a0.north) to[bend left=42] node[above, font=\scriptsize, pos=0.62] {$2i+2$} (a2.north);
+    \draw[->, >=Stealth, blue!55!black] (a1.south) to[bend right=34] (a3.south);
+    \draw[->, >=Stealth, blue!55!black] (a1.south) to[bend right=38] node[below, font=\scriptsize] {hijos de $i=1$} (a4.south);
+
+    \node[font=\footnotesize, align=left, anchor=west, text=gray!30!black] at (3.7, -0.45) {
+      $\bullet$ Raíz en \texttt{i=0}: mínimo global ($\rho_{\min}=0.16$).\\
+      $\bullet$ Orden vertical: padre $\le$ hijos (sin orden entre hermanos).\\
+      $\bullet$ Memoria contigua: compatible con Numba (\texttt{@njit}).
+    };
+  \end{tikzpicture}
+  \caption{Correspondencia entre el árbol binario completo de un \emph{Min-Heap} ($H=6$ granos) y su almacenamiento implícito en el arreglo plano \texttt{heap\_dens}. Cada nodo $i$ enlaza con sus hijos en $2i+1$ y $2i+2$.}
+  \label{fig:app_heap_estructura}
+\end{figure}
+
+\section{Inserción de un dato (\texttt{push} / \emph{sift-up})}
+\label{sec:app_minheap_push}
+
+Para ingresar un nuevo par $(\rho_{\mathrm{nuevo}}, p_{\mathrm{nuevo}})$ al \emph{Min-Heap} preservando tanto la forma completa del árbol como el invariante~\eqref{eq:app_invariante_heap}, se ejecuta el algoritmo de \textbf{flotación (\emph{sift-up})}:
+\begin{enumerate}
+  \item \textbf{Colocación al final}: se escribe el nuevo elemento en la primera posición libre del arreglo, $i \leftarrow H$, y se incrementa el tamaño $H \leftarrow H + 1$. Esto preserva automáticamente la estructura de árbol completo.
+  \item \textbf{Comparación y ascenso}: mientras $i > 0$, se calcula el índice del padre $q = \lfloor(i-1)/2\rfloor$. Si $\rho[i] < \rho[q]$, se intercambian los nodos $i$ y $q$ (en ambos arreglos \texttt{heap\_dens} y \texttt{heap\_idxs}) y se actualiza $i \leftarrow q$.
+  \item \textbf{Parada}: el ciclo finaliza en cuanto $i = 0$ (el dato alcanzó la raíz) o $\rho[i] \ge \rho[q]$ (el invariante quedó restaurado).
+\end{enumerate}
+Como el elemento asciende a lo sumo a lo largo de una rama desde la última hoja hasta la raíz, el número máximo de intercambios coincide con la altura del árbol, $\lfloor \log_2 H \rfloor$, lo que garantiza complejidad temporal $O(\log H)$ en el peor caso. La Figura~\ref{fig:app_heap_push} muestra la inserción de un grano con $\rho = 0.14$ en el heap de la Figura~\ref{fig:app_heap_estructura}.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    scale=0.86, transform shape,
+    node_h/.style={circle, draw=blue!55!black, fill=blue!8, thick, minimum size=7.6mm, inner sep=1pt, font=\footnotesize},
+    node_new/.style={circle, draw=orange!80!black, fill=orange!20, very thick, minimum size=7.6mm, inner sep=1pt, font=\footnotesize\bfseries},
+    node_ok/.style={circle, draw=teal!60!black, fill=teal!15, very thick, minimum size=7.6mm, inner sep=1pt, font=\footnotesize\bfseries},
+    edge_h/.style={draw=blue!45!black, thick},
+    swap_arr/.style={<->, >=Stealth, orange!80!black, very thick, dashed}
+  ]
+    % --- Panel (a): añadir al final ---
+    \begin{scope}[xshift=0cm]
+      \node[font=\footnotesize\bfseries] at (0, 2.35) {(a) Añadir en $i=6$ ($H\leftarrow 7$)};
+      \node[node_h] (a0) at (0, 1.5) {$0.16$};
+      \node[node_h] (a1) at (-1.2, 0.55) {$0.28$};
+      \node[node_h] (a2) at (1.2, 0.55) {$0.21$};
+      \node[node_h] (a3) at (-1.8, -0.45) {$0.35$};
+      \node[node_h] (a4) at (-0.6, -0.45) {$0.42$};
+      \node[node_h] (a5) at (0.6, -0.45) {$0.31$};
+      \node[node_new] (a6) at (1.8, -0.45) {$0.14$};
+      \draw[edge_h] (a0)--(a1) (a0)--(a2) (a1)--(a3) (a1)--(a4) (a2)--(a5) (a2)--(a6);
+      \draw[swap_arr] (a2) to[bend left=38] node[right, font=\scriptsize, text=orange!75!black] {$0.14 < 0.21$} (a6);
+    \end{scope}
+
+    % Flecha entre paneles
+    \draw[->, >=Stealth, thick, gray!60!black] (2.45, 0.55) -- (3.15, 0.55);
+
+    % --- Panel (b): 1er intercambio ---
+    \begin{scope}[xshift=5.6cm]
+      \node[font=\footnotesize\bfseries] at (0, 2.35) {(b) Intercambio $i=6 \leftrightarrow 2$};
+      \node[node_h] (b0) at (0, 1.5) {$0.16$};
+      \node[node_h] (b1) at (-1.2, 0.55) {$0.28$};
+      \node[node_new] (b2) at (1.2, 0.55) {$0.14$};
+      \node[node_h] (b3) at (-1.8, -0.45) {$0.35$};
+      \node[node_h] (b4) at (-0.6, -0.45) {$0.42$};
+      \node[node_h] (b5) at (0.6, -0.45) {$0.31$};
+      \node[node_h] (b6) at (1.8, -0.45) {$0.21$};
+      \draw[edge_h] (b0)--(b1) (b0)--(b2) (b1)--(b3) (b1)--(b4) (b2)--(b5) (b2)--(b6);
+      \draw[swap_arr] (b0) to[bend left=35] node[right, font=\scriptsize, text=orange!75!black] {$0.14 < 0.16$} (b2);
+    \end{scope}
+
+    % Flecha entre paneles
+    \draw[->, >=Stealth, thick, gray!60!black] (8.05, 0.55) -- (8.75, 0.55);
+
+    % --- Panel (c): invariante restaurado ---
+    \begin{scope}[xshift=11.2cm]
+      \node[font=\footnotesize\bfseries] at (0, 2.35) {(c) Intercambio $i=2 \leftrightarrow 0$};
+      \node[node_ok] (c0) at (0, 1.5) {$0.14$};
+      \node[node_h] (c1) at (-1.2, 0.55) {$0.28$};
+      \node[node_h] (c2) at (1.2, 0.55) {$0.16$};
+      \node[node_h] (c3) at (-1.8, -0.45) {$0.35$};
+      \node[node_h] (c4) at (-0.6, -0.45) {$0.42$};
+      \node[node_h] (c5) at (0.6, -0.45) {$0.31$};
+      \node[node_h] (c6) at (1.8, -0.45) {$0.21$};
+      \draw[edge_h] (c0)--(c1) (c0)--(c2) (c1)--(c3) (c1)--(c4) (c2)--(c5) (c2)--(c6);
+      \node[font=\scriptsize, text=teal!60!black] at (0, -1.15) {Invariante restaurado en la raíz};
+    \end{scope}
+  \end{tikzpicture}
+  \caption{Esquema de inserción (\texttt{push} / \emph{sift-up}) de $\rho = 0.14$: el dato se añade en la última hoja libre ($i=6$) y asciende intercambiándose con su padre hasta alcanzar la raíz ($i=0$).}
+  \label{fig:app_heap_push}
+\end{figure}
+
+\section{Extracción del mínimo (\texttt{pop} / \emph{sift-down})}
+\label{sec:app_minheap_pop}
+
+Para retirar el grano de menor densidad (la raíz en $i=0$) y mantener un \emph{Min-Heap} válido de tamaño $H - 1$, se aplica el algoritmo de \textbf{hundimiento (\emph{sift-down})}:
+\begin{enumerate}
+  \item \textbf{Extracción y reemplazo de la raíz}: se guarda el par de la raíz $(\rho[0], p[0])$ como valor de retorno. Para no dejar un hueco que rompa la condición de árbol completo, se mueve el último elemento activo del arreglo ($i = H - 1$) a la raíz ($i = 0$) y se decrementa $H \leftarrow H - 1$.
+  \item \textbf{Selección del menor hijo y descenso}: partiendo de $i = 0$, se identifican los hijos existentes dentro del rango activo ($l = 2i + 1 < H$ y, si existe, $r = 2i + 2 < H$) y se escoge el índice $m$ del hijo con \textbf{menor} densidad ($\rho[m] = \min(\rho[l], \rho[r])$).
+  \item \textbf{Intercambio o parada}: si $\rho[m] < \rho[i]$, se intercambian los nodos $i$ y $m$ (garantizando que el nuevo padre sea menor o igual que ambos hijos) y se continúa desde $i \leftarrow m$. Si $\rho[i] \le \rho[m]$ o el nodo $i$ ya no tiene hijos activos, el hundimiento concluye.
+\end{enumerate}
+Elegir siempre el \textbf{menor} de los dos hijos en el paso~2 es indispensable: si se promoviera el hijo mayor, este quedaría por encima de su hermano menor y violaría~\eqref{eq:app_invariante_heap}. Al descender como máximo una altura completa del árbol, el costo temporal es igualmente $O(\log H)$. La Figura~\ref{fig:app_heap_pop} ilustra la extracción de la raíz $0.14$ del estado final de la Figura~\ref{fig:app_heap_push}.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    scale=0.86, transform shape,
+    node_h/.style={circle, draw=blue!55!black, fill=blue!8, thick, minimum size=7.6mm, inner sep=1pt, font=\footnotesize},
+    node_mov/.style={circle, draw=orange!80!black, fill=orange!20, very thick, minimum size=7.6mm, inner sep=1pt, font=\footnotesize\bfseries},
+    node_out/.style={circle, draw=red!70!black, fill=red!12, thick, dashed, minimum size=7.6mm, inner sep=1pt, font=\footnotesize},
+    node_ok/.style={circle, draw=teal!60!black, fill=teal!15, very thick, minimum size=7.6mm, inner sep=1pt, font=\footnotesize\bfseries},
+    edge_h/.style={draw=blue!45!black, thick},
+    swap_arr/.style={<->, >=Stealth, orange!80!black, very thick, dashed}
+  ]
+    % --- Panel (a): sacar raiz y subir ultima hoja ---
+    \begin{scope}[xshift=0cm]
+      \node[font=\footnotesize\bfseries] at (0, 2.55) {(a) Extraer $0.14$, subir $i=6$ a $i=0$};
+      \node[node_out] (a0) at (0, 1.55) {$0.14$};
+      \node[node_h] (a1) at (-1.2, 0.55) {$0.28$};
+      \node[node_h] (a2) at (1.2, 0.55) {$0.16$};
+      \node[node_h] (a3) at (-1.8, -0.45) {$0.35$};
+      \node[node_h] (a4) at (-0.6, -0.45) {$0.42$};
+      \node[node_h] (a5) at (0.6, -0.45) {$0.31$};
+      \node[node_mov] (a6) at (1.8, -0.45) {$0.21$};
+      \draw[edge_h] (a0)--(a1) (a0)--(a2) (a1)--(a3) (a1)--(a4) (a2)--(a5) (a2)--(a6);
+      \draw[->, >=Stealth, red!70!black, thick] (a0.west) -- ++(-0.85, 0.3) node[left, font=\scriptsize] {sale};
+      \draw[->, >=Stealth, orange!80!black, very thick] (a6.north east) to[bend right=45] node[right, font=\scriptsize] {sube} (a0.east);
+    \end{scope}
+
+    % Flecha entre paneles
+    \draw[->, >=Stealth, thick, gray!60!black] (2.55, 0.55) -- (3.20, 0.55);
+
+    % --- Panel (b): elegir menor hijo ---
+    \begin{scope}[xshift=5.65cm]
+      \node[font=\footnotesize\bfseries] at (0, 2.55) {(b) Menor hijo: $\min(0.28,0.16)=0.16$};
+      \node[node_mov] (b0) at (0, 1.55) {$0.21$};
+      \node[node_h] (b1) at (-1.2, 0.55) {$0.28$};
+      \node[node_ok] (b2) at (1.2, 0.55) {$0.16$};
+      \node[node_h] (b3) at (-1.8, -0.45) {$0.35$};
+      \node[node_h] (b4) at (-0.6, -0.45) {$0.42$};
+      \node[node_h] (b5) at (0.6, -0.45) {$0.31$};
+      \draw[edge_h] (b0)--(b1) (b0)--(b2) (b1)--(b3) (b1)--(b4) (b2)--(b5);
+      \draw[swap_arr] (b0) to[bend left=35] node[right, font=\scriptsize, text=orange!75!black] {$0.16 < 0.21$} (b2);
+      \node[font=\scriptsize, text=gray!65!black] at (0, -1.15) {$H \leftarrow 6$ (hoja $i=6$ liberada)};
+    \end{scope}
+
+    % Flecha entre paneles
+    \draw[->, >=Stealth, thick, gray!60!black] (8.10, 0.55) -- (8.75, 0.55);
+
+    % --- Panel (c): chequeo y parada ---
+    \begin{scope}[xshift=11.2cm]
+      \node[font=\footnotesize\bfseries] at (0, 2.55) {(c) Intercambio $i=0 \leftrightarrow 2$ y fin};
+      \node[node_ok] (c0) at (0, 1.55) {$0.16$};
+      \node[node_h] (c1) at (-1.2, 0.55) {$0.28$};
+      \node[node_mov] (c2) at (1.2, 0.55) {$0.21$};
+      \node[node_h] (c3) at (-1.8, -0.45) {$0.35$};
+      \node[node_h] (c4) at (-0.6, -0.45) {$0.42$};
+      \node[node_h] (c5) at (0.6, -0.45) {$0.31$};
+      \draw[edge_h] (c0)--(c1) (c0)--(c2) (c1)--(c3) (c1)--(c4) (c2)--(c5);
+      \node[font=\scriptsize, text=teal!60!black] at (0, -1.15) {$0.21 \le 0.31 \Rightarrow$ orden restaurado};
+    \end{scope}
+  \end{tikzpicture}
+  \caption{Esquema de extracción del mínimo (\texttt{pop} / \emph{sift-down}): la raíz $0.14$ se extrae, la última hoja ($0.21$) ocupa temporalmente $i=0$ y desciende intercambiándose con el menor de sus hijos ($0.16$) hasta verificar $0.21 \le 0.31$.}
+  \label{fig:app_heap_pop}
+\end{figure}
+
+\section{Algoritmo \emph{Lazy Min-Heap}: estructura de nodos \texorpdfstring{$(\rho_{\mathrm{guard}}, q)$}{(rho\_guard, q)} y funcionamiento}
+\label{sec:app_lazy_algoritmo}
+
+Al acoplar el \emph{Min-Heap} binario al generador de agregados surge una dificultad estructural: cada vez que se inserta una partícula nueva, su \emph{splatting} gaussiano incrementa el campo de densidad $F$ en cientos de vóxeles vecinos. Como resultado, las densidades previamente almacenadas en el heap para todos los granos cercanos quedan desactualizadas. Localizar y actualizar cada uno de esos granos dentro del arreglo plano del heap (operación \emph{increase-key}) exigiría mantener arreglos de punteros inversos y realizar decenas o cientos de hundimientos (\emph{sift-down}) por cada partícula colocada.
+
+El algoritmo \textbf{\emph{Lazy Min-Heap}} (cola de prioridad con actualización perezosa) resuelve este problema prescindiendo por completo de las actualizaciones en el lugar. Para formularlo con precisión se distingue explícitamente entre dos magnitudes asociadas a cada grano $q \in \{0, \dots, N-1\}$:
+\begin{itemize}
+  \item \textbf{Nodo del heap $(\rho_{\mathrm{guard}}(q),\, q)$}: es un \textbf{par ordenado} almacenado en la posición $i$ de los dos arreglos paralelos, donde $q = \texttt{heap\_idxs}[i]$ es el identificador entero del grano candidato a padre y $\rho_{\mathrm{guard}}(q) = \texttt{heap\_dens}[i] \equiv F^{(t_q)}(\vect{x}_q)$ es la densidad local que tenía ese grano en el instante pasado $t_q \le t$ en que fue insertado en el heap (clave ``congelada'' o guardada).
+  \item \textbf{Densidad real vigente $\rho_{\mathrm{real}}(q)$}: es el valor actual del campo de densidad en la posición del grano $q$ en el paso presente $t$, leído en $O(1)$ directamente sobre la grilla: $\rho_{\mathrm{real}}(q) \equiv F^{(t)}(\vect{x}_q)$.
+\end{itemize}
+
+Con esta estructura, la selección del grano padre más vacío en el paso $t$ opera mediante un bucle de \textbf{extracción con verificación perezosa}:
+\begin{enumerate}
+  \item \textbf{Extracción de la raíz}: se retira el par $(\rho_{\mathrm{guard}}^{*}, p^{*})$ de la raíz del heap mediante \texttt{pop} (Sección~\ref{sec:app_minheap_pop}, costo $O(\log H)$).
+  \item \textbf{Lectura de la densidad vigente}: se consulta $\rho_{\mathrm{real}}(p^{*}) = F^{(t)}(\vect{x}_{p^{*}})$ directamente en la grilla de vóxeles (costo $O(1)$).
+  \item \textbf{Verificación de vigencia}:
+  \begin{itemize}
+    \item \emph{Clave vigente} ($|\rho_{\mathrm{real}}(p^{*}) - \rho_{\mathrm{guard}}^{*}| \le \tau$, con tolerancia numérica $\tau = 10^{-8}$): ningún \emph{splatting} reciente alteró el entorno de $p^{*}$; el grano $p^{*}$ se acepta de inmediato como padre óptimo para proponer candidatas.
+    \item \emph{Clave obsoleta} ($\rho_{\mathrm{real}}(p^{*}) > \rho_{\mathrm{guard}}^{*} + \tau$): el entorno de $p^{*}$ se volvió más denso desde que fue encolado. Se descarta la entrada desactualizada, se reinserta el par actualizado $(\rho_{\mathrm{real}}(p^{*}), p^{*})$ mediante \texttt{push} (Sección~\ref{sec:app_minheap_push}) y se vuelve al paso~1.
+  \end{itemize}
+\end{enumerate}
+De este modo, la actualización de las claves desactualizadas se posterga (de ahí el nombre \emph{lazy}) hasta el momento en que realmente emergen a la raíz del heap.
+
+\section{Optimización del algoritmo \emph{Lazy Min-Heap}}
+\label{sec:lazy_min_heap}
+
+La validez exacta del procedimiento perezoso descrito en la Sección~\ref{sec:app_lazy_algoritmo} descansa en una propiedad física elemental del campo de densidad $F$: al sumarse únicamente núcleos gaussianos positivos, la densidad en cualquier punto del espacio solo puede crecer o mantenerse constante a lo largo del ensamblaje.
+
+\begin{teorema}[Corrección exacta del \emph{Lazy Min-Heap} bajo campo monótono]
+\label{teo:lazy_heap}
+Sea $F^{(t)}(\vect{x})$ el campo de densidad en el paso $t$ del crecimiento, construido mediante suma de núcleos estrictamente no negativos ($F_i(\vect{x}) \ge 0$), de modo que para toda posición fija $\vect{x}$ se verifica la monotonicidad no decreciente
+\begin{equation}
+  F^{(t_1)}(\vect{x}) \le F^{(t_2)}(\vect{x}) \qquad \forall\, t_1 \le t_2.
+  \label{eq:monotonicidad_F}
+\end{equation}
+Sea $\mathcal{H}$ un \emph{Lazy Min-Heap} cuyos nodos almacenan pares $(\rho_{\mathrm{guard}}(q), q)$ insertados en instantes $t_q \le t$, de modo que toda clave guardada constituye una cota inferior de la densidad real actual $\rho_{\mathrm{real}}(q) \equiv F^{(t)}(\vect{x}_q)$:
+\begin{equation}
+  \rho_{\mathrm{guard}}(q) \le \rho_{\mathrm{real}}(q) \qquad \forall\, (\rho_{\mathrm{guard}}(q), q) \in \mathcal{H}.
+  \label{eq:invariante_cota_inferior}
+\end{equation}
+Si al extraer la raíz $(\rho_{\mathrm{guard}}^{*}, p^{*})$ de $\mathcal{H}$ se verifica $\rho_{\mathrm{real}}(p^{*}) = \rho_{\mathrm{guard}}^{*}$ (numéricamente $|\rho_{\mathrm{real}}(p^{*}) - \rho_{\mathrm{guard}}^{*}| \le \tau$, con $\tau = 10^{-8}$), entonces $p^{*}$ es el mínimo global exacto de $\rho_{\mathrm{real}}$ sobre todos los padres presentes en $\mathcal{H}$. En caso contrario ($\rho_{\mathrm{real}}(p^{*}) > \rho_{\mathrm{guard}}^{*}$), reinsertar $(\rho_{\mathrm{real}}(p^{*}), p^{*})$ preserva~\eqref{eq:invariante_cota_inferior}.
+\end{teorema}
+
+\begin{proof}
+Por la propiedad de orden del \emph{Min-Heap}~\eqref{eq:app_invariante_heap}, la raíz extraída satisface $\rho_{\mathrm{guard}}^{*} \le \rho_{\mathrm{guard}}(q)$ para todo nodo $(\rho_{\mathrm{guard}}(q), q) \in \mathcal{H}$. Combinando esta desigualdad con el invariante~\eqref{eq:invariante_cota_inferior} y la condición de vigencia $\rho_{\mathrm{real}}(p^{*}) = \rho_{\mathrm{guard}}^{*}$:
+\begin{equation}
+  \rho_{\mathrm{real}}(p^{*}) = \rho_{\mathrm{guard}}^{*} \le \rho_{\mathrm{guard}}(q) \le \rho_{\mathrm{real}}(q)
+  \qquad \forall\, q \in \mathcal{H}.
+  \label{eq:prueba_lazy}
+\end{equation}
+Luego ningún otro padre $q \in \mathcal{H}$ puede poseer una densidad real estrictamente menor que $p^{*}$. Si la clave estaba desactualizada, por~\eqref{eq:monotonicidad_F} solo puede haberse incrementado ($\rho_{\mathrm{real}}(p^{*}) > \rho_{\mathrm{guard}}^{*}$); reencolar $(\rho_{\mathrm{real}}(p^{*}), p^{*})$ restaura la igualdad en el instante $t$ y mantiene~\eqref{eq:invariante_cota_inferior} para pasos futuros.
+\end{proof}
+
+\paragraph{Complejidad amortizada, lógica de \emph{reseed} y orden de inserción.}
+En la práctica, cada grano recién adherido modifica solo una vecindad acotada $3\sigma_i$, de modo que el número promedio de re-inserciones perezosas por grano colocado es pequeño y el costo amortizado de selección del padre se mantiene en $O(\log N)$ (en el bloque A2 de \texttt{hipotesis\_splat.json}, las $54\,687$ partículas requirieron $58\,388$ llamadas al \emph{proposer}: solo $1.068$ intentos de padre por partícula). Cuando un padre agota sus $K$ intentos sin encontrar hueco libre, no se reinserta; si el heap llegara a vaciarse (por ejemplo al cambiar de fase de granos grandes a pequeños, o al reducirse el radio de la candidata en polidisperso continuo), la rutina \texttt{\_reconstruir\_heap\_jit} realiza un \emph{reseed} en $O(N\log N)$ reincorporando todos los granos existentes con su densidad vigente, deteniéndose únicamente si una pasada completa sobre toda la población no logra ubicar el grano (evitando bucles infinitos).
+
+Desde el punto de vista geométrico y algorítmico, el \textbf{orden de inserción} de los radios muestreados $r_1, \dots, r_N$ interactúa fuertemente con el \emph{reseed}:
+\begin{itemize}
+  \item \textbf{Orden decreciente (\emph{largest-first})}: los granos mayores construyen primero el esqueleto macroscópico con grandes cavidades abiertas, y los granos progresivamente menores rellenan los intersticios y recubren el esqueleto. Empíricamente produce $0$ rechazos y $O(1)$ intentos de padre por grano en todas las corridas de producción (Tablas~\ref{tab:barrido_csigma} y \ref{tab:ablacion_nvox}).
+  \item \textbf{Orden creciente (\emph{smallest-first}) y orden aleatorio} (\emph{análisis teórico; sin corrida guardada en \texttt{data/processed/}}): insertar primero granos diminutos produce una espuma densa de poros de escala $\sim r_{\min}$ donde los granos grandes tardíos no caben en ningún intersticio interior y quedan confinados a la periferia o rechazados tras vaciar repetidamente el heap; el orden aleatorio intercala granos grandes en un medio parcialmente ocupado, disparando reconstrucciones repetidas del heap (\emph{reseed}) y una explosión combinatoria de reintentos $O(N)$ por grano rechazado.
+\end{itemize}

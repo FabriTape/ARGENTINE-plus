@@ -6,9 +6,11 @@ El Capítulo~\ref{ch:contacto} estableció que el solapamiento de equilibrio de 
 \section{Formulación acoplada del contacto adhesivo viscoelástico}
 \label{sec:formulacion_jkr_brilliantov}
 
-Considérese un dímero aislado de dos esferas idénticas de radio $R$ y masa $m_g = \frac{4}{3}\pi R^3\rho$, cuyo movimiento relativo normal a lo largo de la línea de centros queda descrito por la coordenada de solapamiento $\delta(t) = 2R - \|\vect{r}_1(t) - \vect{r}_2(t)\|$ y la masa reducida
+Considérese un dímero aislado de dos esferas de radios $R_1, R_2$ y masas $m_i = \frac{4}{3}\pi R_i^3\rho$ (tomando $R_1 = R_2 = R$ como caso monodisperso de referencia), cuyo movimiento relativo normal a lo largo de la línea de centros queda descrito por la coordenada de solapamiento $\delta(t) = R_1 + R_2 - \|\vect{r}_1(t) - \vect{r}_2(t)\|$ y la masa reducida
 \begin{equation}
-  m^* = \frac{m_1 m_2}{m_1 + m_2} = \frac{m_g}{2}.
+  m^* = \frac{m_1 m_2}{m_1 + m_2}
+  = \frac{4}{3}\pi\rho\,\frac{R_1^3 R_2^3}{R_1^3 + R_2^3}
+  \qquad \left(m^* = \frac{m_g}{2} \text{ si } R_1 = R_2 = R\right).
   \label{eq:masa_reducida}
 \end{equation}
 En el modelo JKR, la relación entre el solapamiento $\delta$ y el radio de la zona elástica de contacto $a$, junto con la fuerza elástica adhesiva no lineal $F_{\mathrm{el}}(a)$, vienen dadas por las Ecs.~\eqref{eq:delta_a_jkr} y \eqref{eq:F_jkr}:
@@ -50,9 +52,12 @@ De la condición de equilibrio~\eqref{eq:deriv_a0} se cumple $\sqrt{\pi\gamma/E^
   \left.\frac{\dd\delta}{\dd a}\right|_{a_0}
     &= \frac{2 a_0}{R^*} - \frac{a_0}{3 R^*} = \frac{5 a_0}{3 R^*}. \nonumber
 \end{align}
-Dividiendo ambas derivadas se obtiene el resultado exacto:
+Dividiendo ambas derivadas se obtiene el resultado exacto, donde queda explícita la dependencia geométrica con $(R_1, R_2)$ a través de $R^* = \frac{R_1 R_2}{R_1 + R_2}$:
 \begin{equation}
-  K = \frac{2 E^* a_0^2 / R^*}{5 a_0 / (3 R^*)} = \frac{6}{5}\,E^* a_0.
+  K(R_1, R_2) = \frac{2 E^* a_0^2 / R^*}{5 a_0 / (3 R^*)}
+  = \frac{6}{5}\,E^* a_0(R^*)
+  = \frac{6}{5}\left(9\pi\gamma E^{*2}\right)^{1/3}\left(\frac{R_1 R_2}{R_1 + R_2}\right)^{2/3}
+  \propto {R^*}^{2/3}.
   \label{eq:K_exacta}
 \end{equation}
 Nótese que en contacto hertziano puro sin adhesión la rigidez tangencial es $K_{\mathrm{Hertz}} = 2 E^* a$; la adhesión JKR ablanda el contacto alrededor del mínimo exactamente por un factor $3/5$.
@@ -227,8 +232,48 @@ Dec. & $d_{0,\mathrm{piso}}$ [$\mu\mathrm{m}$] & $\Delta\delta_0/\delta_0$ & $F_
 \end{tabular}
 \end{table}
 
+\paragraph{Dependencia en $(R_1, R_2)$ a través de $K$ y tendencias para contactos $ss$, $\ell\ell$ y $s\ell$ ($0.4\text{--}5\,\mu\mathrm{m}$).}
+Al extender la integración numérica de la EDO~\eqref{eq:edo_jkr_brilliantov} (separación y rebote hasta alcanzar el punto crítico de ruptura $\delta_{\mathrm{crit}}$) a pares polidispersos arbitrarios $(R_1, R_2)$, la forma adimensional en $(\tilde{\delta}, \tilde{t}=\omega_0 t)$ permanece universal: la ruptura en tracción ocurre siempre en $\tilde{\delta}_{\mathrm{crit}} \approx -0.8255$ y el despegue dinámico por rebote tras sobre-compresión (con $\zeta_e = 0.1173$) a partir de $\tilde{\delta}(0) \gtrsim 2.90$. Sin embargo, las escalas dimensionales de la respuesta dependen de los radios $(R_1, R_2)$ a través de la rigidez tangencial $K(R_1, R_2) \propto {R^*}^{2/3}$ (Ec.~\ref{eq:K_exacta}), junto con $\delta_0 \propto {R^*}^{1/3}$ y $m^*$. En particular, al contrastar la energía elástica inyectada $\frac{1}{2}K(\Delta\delta_0)^2$ con la energía térmica $\frac{1}{2}m^* v_{\mathrm{th}}^2 = \frac{3}{2}k_B T_{\mathrm{astro}}$, la masa reducida $m^*$ se cancela exactamente y la sensibilidad térmica queda gobernada únicamente por $K(R_1, R_2)$:
+\begin{equation}
+  \frac{v_{\mathrm{lin}}}{v_{\mathrm{th}}}
+  = \sqrt{\frac{K(R_1, R_2)}{3 k_B T_{\mathrm{astro}}}}\,|\Delta\delta_0|
+  \propto {R^*}^{1/3}\,|\Delta\delta_0|,
+  \qquad
+  |\Delta d_0|_{\mathrm{th}}
+  = \sqrt{\frac{3 k_B T_{\mathrm{astro}}}{K(R_1, R_2)}}
+  \propto {R^*}^{-1/3},
+  \label{eq:dependencia_K_R1R2}
+\end{equation}
+mientras que la distancia física de separación desde el equilibrio hasta el punto crítico de ruptura escala como $\Delta d_{\mathrm{sep}} = \delta_0 - \delta_{\mathrm{crit}} = (1 + |\tilde{\delta}_{\mathrm{crit}}|)\delta_0 \approx 1.8255\,\delta_0 \propto {R^*}^{1/3}$. La Tabla~\ref{tab:tendencias_pares_R} resume la integración numérica de los contactos $ss$, $s\ell$ y $\ell\ell$ para granos de sílice entre $0.4\,\mu\mathrm{m}$ y $5.0\,\mu\mathrm{m}$.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{4.5pt}
+\caption{Dependencia en $(R_1, R_2)$ de la rigidez $K$, el período propio $T_0$, la distancia a ruptura $\Delta d_{\mathrm{sep}} = \delta_0 - \delta_{\mathrm{crit}}$, la tolerancia térmica $|\Delta d_0|_{\mathrm{th}}$ y el umbral decimal mínimo (truncamiento por piso con $\zeta_e = 0.1173$) para pares $ss$, $s\ell$ y $\ell\ell$ de sílice en $[0.4, 5.0]\,\mu\mathrm{m}$.}
+\label{tab:tendencias_pares_R}
+\begin{tabular}{lccccccc}
+\toprule
+Par $(R_1, R_2)$ [$\mu\mathrm{m}$] & $R^*$ [$\mu\mathrm{m}$] & $K$ [$\mathrm{N/m}$] & $T_0$ [ns] & $\Delta d_{\mathrm{sep}}$ [nm] & $|\Delta d_0|_{\mathrm{th}}$ [pm] & Desp.\ (piso) & $v_{\mathrm{pico}}<v_{\mathrm{th}}$ \\
+\midrule
+$ss\ (0.4, 0.4)$ & $0.200$ & $398.9$  & $5.40$   & $0.259$ & $1.02$ & $\le 3$ dec. & $\ge 6$ dec. \\
+$s\ell\ (0.4, 1.6)$ & $0.320$ & $545.7$  & $6.48$   & $0.303$ & $0.87$ & $\le 3$ dec. & $\ge 6$ dec. \\
+$s\ell\ (0.4, 5.0)$ & $0.370$ & $601.5$  & $6.22$   & $0.318$ & $0.83$ & $\le 3$ dec. & $\ge 6$ dec. \\
+$\ell\ell\ (1.6, 1.6)$ & $0.800$ & $1005.1$ & $27.23$  & $0.411$ & $0.64$ & $\le 3$ dec. & $\ge 7$ dec. \\
+$\ell\ell\ (5.0, 5.0)$ & $2.500$ & $2148.4$ & $102.88$ & $0.601$ & $0.44$ & $\le 3$ dec. & $\ge 7$ dec. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Del análisis de la Tabla~\ref{tab:tendencias_pares_R} en el rango $0.4\text{--}5\,\mu\mathrm{m}$ se desprenden tres tendencias claras:
+\begin{itemize}
+  \item \textbf{Contactos $ss$ ($0.4, 0.4\,\mu\mathrm{m}$)}: poseen la menor rigidez ($K = 398.9\,\mathrm{N/m}$), el menor período propio ($T_0 = 5.40\,\mathrm{ns}$, que fija el paso temporal más restrictivo en DEM) y la menor distancia hasta el punto crítico ($\Delta d_{\mathrm{sep}} = 0.259\,\mathrm{nm}$). Por ello alcanzan antes el régimen no lineal y la ruptura frente a perturbaciones gruesas, aunque toleran un error lineal térmico mayor ($|\Delta d_0|_{\mathrm{th}} \approx 1.02\,\mathrm{pm}$).
+  \item \textbf{Contactos $\ell\ell$ (hasta $5.0, 5.0\,\mu\mathrm{m}$)}: al crecer $R^*$ en un factor $12.5$, la rigidez aumenta $5.39\times$ ($K = 2148.4\,\mathrm{N/m}$) y el período se alarga casi veinte veces ($T_0 = 102.9\,\mathrm{ns}$). Aunque su distancia hasta ruptura crece a $\Delta d_{\mathrm{sep}} = 0.601\,\mathrm{nm}$ ($2.32\times$ mayor que $ss$), el aumento de $K$ inyecta más energía elástica para un mismo error $|\Delta d_0|$, volviendo a $\ell\ell$ el contacto más exigente en precisión térmica ($|\Delta d_0|_{\mathrm{th}} \approx 0.44\,\mathrm{pm}$, requiriendo al menos 7 decimales en truncamiento por piso).
+  \item \textbf{Contactos $s\ell$ (p.\ ej.\ $0.4, 1.6\,\mu\mathrm{m}$ y $0.4, 5.0\,\mu\mathrm{m}$)}: quedan gobernados asintóticamente por el grano pequeño, ya que para $r_\ell \gg r_s$ tanto $R^* \to r_s$ como $m^* \to m_s$ saturan (en $(0.4, 5.0)\,\mu\mathrm{m}$, $R^* = 0.370\,\mu\mathrm{m}$ alcanza ya el $92.6\,\%$ de $r_s$). Así, $K_{s\ell}$ satura hacia $2^{2/3}K_{ss} \approx 1.59\,K_{ss}$, manteniendo $T_0 \approx 6.22\,\mathrm{ns}$, $\Delta d_{\mathrm{sep}} \approx 0.318\,\mathrm{nm}$ y $|\Delta d_0|_{\mathrm{th}} \approx 0.83\,\mathrm{pm}$ muy próximos al comportamiento $ss$; sin embargo, bajo truncamiento severo ($3$ decimales en piso), combinan la baja inercia del grano pequeño con una $v_{\mathrm{crit}} \propto {R^*}^{-5/6}$ reducida, exhibiendo la mayor razón de eyección $v_{\mathrm{pico}}/v_{\mathrm{crit}} \approx 11.7$.
+\end{itemize}
+
 \paragraph{Criterio de precisión mínima para inicializar DEM/LAMMPS.}
-Los resultados revelan una asimetría drástica y un umbral cuantitativo nítido:
+Los resultados revelan una asimetría drástica y un umbral cuantitativo nítido (en particular, confirman por qué almacenar coordenadas en \texttt{float32}, cuyo paso $\mathrm{ULP}(40\,\mu\mathrm{m}) \approx 3.8\times 10^{-6}\,\mu\mathrm{m}$ equivale a $\sim 5$ decimales en $\mu\mathrm{m}$, resulta insuficiente):
 \begin{itemize}
   \item \textbf{1 a 3 decimales (catastrófico)}: el redondeo colapsa $d_0$ a tangencia exacta ($1.000\,\mu\mathrm{m}$, $\delta(0)=0$), disparando un \emph{snap-in} atractivo de $-52.36\,\mathrm{nN}$ que induce $v_{\mathrm{pico}} = 0.1059\,\mathrm{m/s} > v_{\mathrm{crit}}$. El truncamiento por piso es aún más destructivo: la sobre-compresión hertziana acumula tanta energía elástica que el rebote supera $\delta_{\mathrm{crit}}$ y provoca \textbf{despegue dinámico} (fragmentación explosiva a $0.79\text{--}206\,\mathrm{m/s}$).
   \item \textbf{4 a 5 decimales (calentamiento espurio)}: no ocurre ruptura, pero $v_{\mathrm{pico}}$ supera aún entre $2.4$ y $43$ veces la velocidad térmica a $10\,\mathrm{K}$.

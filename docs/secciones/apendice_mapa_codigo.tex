@@ -34,3 +34,29 @@ Cap. & Archivo / módulo & Función principal y datos asociados \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+\section{Análisis de versiones}
+\label{sec:app_analisis_versiones}
+
+\paragraph{Defecto histórico de envoltura periódica (\nolinkurl{data/processed/validez_motores.json}, semilla 1234).}
+La auditoría de validez física del repositorio (\nolinkurl{tools/verificar_validez_motores.py}, \nolinkurl{data/processed/validez_motores.json}, \nolinkurl{notes/reporte_benchmark_motor.md}) detectó que la versión histórica del motor periódico monodisperso omitía la envoltura explícita $x_{\mathrm{cand},\alpha} \leftarrow x_{\mathrm{cand},\alpha} \bmod L_\alpha$ dentro del \emph{proposer}: al salir un grano fuera de $[0, \Lbox)$, la función de mapeo $\min(\lfloor x/d\rfloor, n_\alpha - 1)$ recortaba las coordenadas positivas en la última celda y, para coordenadas negativas, la indexación negativa de Numba corrompía celdas arbitrarias, volviendo invisibles a los vecinos reales.
+
+La Tabla~\ref{tab:validez_motores} contrasta el motor histórico defectuoso frente al motor periódico corregido (\nolinkurl{generador_periodico.py}): en los bloques B ($N=50\,000$, $\Lbox=55.26\,\mu\mathrm{m}$, mono) y A1 ($N=54\,687$, $\Lbox=56.94\,\mu\mathrm{m}$, mono), entre el $88.08\,\%$ y el $90.30\,\%$ de los granos del motor histórico quedaron fuera de $[0, \Lbox)$ (extensión espacial $> 2.1\,\Lbox$), acumulando $465$ y $1162$ pares con solapamientos graves de hasta $0.872\,\mu\mathrm{m}$. En el motor actual corregido (B actual mono y A2 polidisperso), $0\,\%$ de granos salen de la caja y se registran exactamente $0$ pares solapados (penetración máxima $\le 8\times 10^{-15}\,\mu\mathrm{m}$, puro redondeo de máquina). Esta constatación invalida toda comparación directa de tiempos brutos contra el ejecutable histórico sin corregir.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\caption{Dato numérico del repositorio (\nolinkurl{data/processed/validez_motores.json} y \nolinkurl{benchmark_periodico.json}, semilla 1234, $n_{\mathrm{intentos}}=16$): impacto físico del defecto de envoltura periódica entre versiones.}
+\label{tab:validez_motores}
+\begin{tabular}{lccccc}
+\toprule
+Corrida / motor & $t$ medio [s] & Fuera $[0,\Lbox)$ & $d_{\min}$ per.\ [$\mu\mathrm{m}$] & Pares solap. & Penetr.\ máx.\ [$\mu\mathrm{m}$] \\
+\midrule
+B histórico (mono, $50\mathrm{k}$) & $1.208 \pm 0.012$ & $88.08\,\%$ & $0.1088$ & $465$ & $0.8723$ \\
+B actual (mono, $50\mathrm{k}$) & $1.295 \pm 0.016$ & $0.00\,\%$ & $0.999847$ & $0$ & $7.11\times 10^{-15}$ \\
+A1 histórico (mono, $54.7\mathrm{k}$) & $1.385 \pm 0.004$ & $90.30\,\%$ & $0.1509$ & $1162$ & $0.8489$ \\
+A2 actual (poli, $54.7\mathrm{k}$) & $21.44 \pm 0.39$ & $0.00\,\%$ & $0.8090$ & $0$ & $7.99\times 10^{-15}$ \\
+\bottomrule
+\end{tabular}
+\end{table}

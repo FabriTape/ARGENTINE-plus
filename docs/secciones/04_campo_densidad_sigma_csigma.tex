@@ -86,7 +86,7 @@ Considérese un agregado bidisperso o polidisperso donde coexisten granos peque�
 Con $\sigma$ global (por ejemplo $\sigma = 0.476\,\mu\mathrm{m}$):
 \begin{enumerate}
   \item \textbf{Incompatibilidad de escalas}: para un grano grande ($r_\ell/\sigma \approx 3.36$) el kernel es estrecho y produce un pico artificial $F_{\mathrm{auto}}^{(\ell)}(0) \approx 10.4 \gg 1$ (físicamente imposible para una fracción volumétrica), mientras que para un grano chico ($r_s/\sigma \approx 0.84$) el pico es $F_{\mathrm{auto}}^{(s)}(0) \approx 0.16$ (un factor $64$ menor).
-  \item \textbf{Mecanismo de segregación en el \emph{heap}}: cuando la Fase~2 intenta adherir granos chicos sobre el esqueleto de granos grandes, la cola del \emph{Min-Heap} ordena a los padres según su densidad en $F$. Como los centros grandes tienen $F \sim 10$ y cualquier grano chico recién colocado tiene $F \sim 0.16$, el algoritmo evita sistemáticamente a los granos grandes como padres y crece casi exclusivamente en cadenas $s$--$s$ separadas del esqueleto $\ell$--$\ell$.
+  \item \textbf{Mecanismo de segregación en el \emph{heap}}: cuando la Fase~2 intenta adherir granos chicos sobre el esqueleto de granos grandes, la cola del \emph{Min-Heap} (cuya estructura de datos, inserción, extracción, variante perezosa y optimización se desarrollan en el Apéndice~\ref{app:min_heap}) ordena a los padres según su densidad en $F$. Como los centros grandes tienen $F \sim 10$ y cualquier grano chico recién colocado tiene $F \sim 0.16$, el algoritmo evita sistemáticamente a los granos grandes como padres y crece casi exclusivamente en cadenas $s$--$s$ separadas del esqueleto $\ell$--$\ell$.
 \end{enumerate}
 
 \paragraph{Restauración de la invarianza de escala local ($\sigma_i = \csig r_i$).}
@@ -108,7 +108,7 @@ Además, el truncamiento a $3\sigma_i = 3\csig r_i$ define dos **umbrales geomé
 En la ventana intermedia $\frac{5}{12} < \csig < \frac{2}{3}$, los granos grandes ``ven'' a los chicos pero los chicos todavía no se ``ven'' entre sí ($F_{s\to s}(2r_s) = 0$), generando nuevamente una asimetría que dispara la segregación.
 
 \paragraph{Dato numérico del repositorio: control factorial $2\times 2$ ($\sigma$ vs.\ $T$).}
-Para aislar el efecto del suavizado frente a la temperatura de Boltzmann $T$, el script \texttt{tools/control\_sigma\_T.py} (\texttt{notes/verificacion\_bisdisperso.md}, \texttt{notes/reporte\_benchmark\_motor.md}) ejecutó un control $2\times 2$ en régimen bidisperso ($\Ragg = 20.0\,\mu\mathrm{m}$, $r_s = 0.4\,\mu\mathrm{m}$, $r_\ell = 1.6\,\mu\mathrm{m}$, $q = 64$, $\phi_s = \phi_\ell = 0.175$, $N_\ell = 342$, $N_s = 21\,888$, $N = 22\,230$, 1 realización por celda, bulk $r \in [1.0, 16.8]\,\mu\mathrm{m}$). Los resultados de la Tabla~\ref{tab:control_2x2} confirman sin ambigüedad que la topología gruesa (segregación con $3\text{--}7$ pares $s\ell$ y $\langle Z_\ell\rangle \approx 2.0$ frente a recubrimiento con $\sim 8500$ pares $s\ell$ y $\langle Z_\ell\rangle \approx 27$) está gobernada exclusivamente por la transición $\sigma$ global $\to \sigma_i = \csig r_i$.
+Para aislar el efecto del suavizado frente a la temperatura de Boltzmann $T$, el script \texttt{tools/control\_sigma\_T.py} (\texttt{notes/verificacion\_bisdisperso.md}, \texttt{notes/reporte\_benchmark\_motor.md}) ejecutó un control $2\times 2$ en régimen bidisperso ($\Ragg = 20.0\,\mu\mathrm{m}$, $r_s = 0.4\,\mu\mathrm{m}$, $r_\ell = 1.6\,\mu\mathrm{m}$, $q = 64$, $\phi_s = \phi_\ell = 0.175$, $N_\ell = 342$, $N_s = 21\,888$, $N = 22\,230$, 1 realización por celda), evaluando las densidades en la región de \textbf{\emph{bulk}} —es decir, el interior macroscópico del agregado suficientemente alejado tanto del origen (donde el tamaño finito de la semilla induce fluctuaciones discretas) como de la superficie exterior (donde la zona de exclusión geométrica y la caída de borde distorsionan la densidad local), de modo que el medio puede considerarse estadísticamente homogéneo; en este caso $r \in [1.0, 16.8]\,\mu\mathrm{m}$. Los resultados de la Tabla~\ref{tab:control_2x2} confirman sin ambigüedad que la topología gruesa (segregación con $3\text{--}7$ pares $s\ell$ y $\langle Z_\ell\rangle \approx 2.0$ frente a recubrimiento con $\sim 8500$ pares $s\ell$ y $\langle Z_\ell\rangle \approx 27$) está gobernada exclusivamente por la transición $\sigma$ global $\to \sigma_i = \csig r_i$.
 
 \begin{table}[htbp]
 \centering
@@ -178,14 +178,22 @@ $2.00$ & $0.1946 \pm 0.0004$ & $0.1493 \pm 0.0005$ & $0.3440 \pm 0.0002$ & $0.28
 \section{Costo computacional de \texorpdfstring{$\csig$}{csig} y \texorpdfstring{$h$}{h}: ley lineal del \emph{splatting}}
 \label{sec:costo_splatting}
 
-Al insertar la partícula $i$ con radio de corte $r_{\mathrm{cut},i} = 3\csig r_i$ sobre una grilla de paso $h$, el algoritmo recorre una caja envolvente cúbica (\emph{bounding box}) de semiancho entero $R_{\mathrm{vox},i} = \lceil 3\csig r_i / h \rceil$ en cada eje. El número total predicho de iteraciones del bucle triple a lo largo de toda la generación es exactamente
+El soporte físico del kernel de la partícula $i$ (Ec.~\eqref{eq:campo_splat}) es una \textbf{esfera} de radio $r_{\mathrm{cut},i} = 3\csig r_i$ centrada en $\vect{x}_i$: fuera de esa esfera la contribución de la partícula $i$ es idénticamente nula. Sin embargo, como el campo $F[i_x, i_y, i_z]$ se almacena sobre una grilla cartesiana tridimensional de paso $h$, no es posible iterar directamente sobre una esfera; en su lugar, el algoritmo recorre con un bucle triple rectangular la \textbf{caja envolvente cúbica} (\emph{bounding box}) que circunscribe a esa esfera, con semiancho entero $R_{\mathrm{vox},i} = \lceil r_{\mathrm{cut},i} / h \rceil$ en cada eje (esto es, $(2R_{\mathrm{vox},i}+1)$ vóxeles por eje). El número total predicho de iteraciones del bucle triple a lo largo de toda la generación es exactamente
 \begin{equation}
   I_{\mathrm{pred}} = \sum_{i=1}^{N} \left(2\left\lceil \frac{3\csig r_i}{h} \right\rceil + 1\right)^{3}
   \approx 216\,N\,\left(\frac{\csig}{h}\right)^{3}\langle r^{3}\rangle
   \qquad \left(\text{para }\frac{3\csig r_i}{h} \gg 1\right).
   \label{eq:I_pred}
 \end{equation}
-Dentro de cada iteración de la caja cúbica de lado $2 r_{\mathrm{cut},i}$ se evalúa la distancia al cuadrado $r^{2}$ y solo se acumula el kernel gaussiano si el centro del vóxel cae dentro de la esfera inscrita de radio $r_{\mathrm{cut},i}$. En el límite continuo, la razón entre el volumen útil de la esfera y el volumen barrido de la caja cúbica es
+
+En cada iteración $(i_x, i_y, i_z)$ del bucle cúbico se evalúa la distancia euclídea al cuadrado desde el centro del vóxel hasta el centro de la partícula, $r^{2} = \|\vect{x}_{\mathrm{vox}} - \vect{x}_i\|^{2}$, y se compara con $r_{\mathrm{cut},i}^{2}$ (evitando la raíz cuadrada $\sqrt{\cdot}$):
+\begin{itemize}
+  \item \textbf{Si $r^{2} \le r_{\mathrm{cut},i}^{2}$} (el vóxel está dentro de la esfera inscrita): se evalúa el término gaussiano de~\eqref{eq:campo_splat} y se \textbf{suma} al valor acumulado en $F[i_x, i_y, i_z]$.
+  \item \textbf{Si $r^{2} > r_{\mathrm{cut},i}^{2}$} (el vóxel pertenece a las esquinas del cubo envolvente, fuera de la esfera): simplemente se \textbf{omite esa iteración} (\texttt{continue}) y no se suma contribución alguna de la partícula $i$. Es fundamental remarcar que \emph{no se borra ningún dato previo} almacenado en $F$ ni se elimina ninguna partícula; los valores que ya contenían esos vóxeles por otros granos permanecen intactos.
+\end{itemize}
+La razón física y matemática de imponer el corte esférico $r^{2} \le r_{\mathrm{cut},i}^{2}$ en vez de acumular la gaussiana sobre todo el cubo es doble: (i) preserva la \textbf{isotropía rotacional} $SO(3)$ del kernel (sin la máscara esférica, el soporte se extendería hasta $\sqrt{3}\,r_{\mathrm{cut},i} \approx 5.2\sigma_i$ en las diagonales del cubo frente a $3\sigma_i$ sobre los ejes cartesianos, introduciendo anisotropía artificial alineada con la grilla); y (ii) mantiene la consistencia exacta con el factor de renormalización esférico $C(3\sigma)$ derivado en la Proposición~\ref{prop:renorm_3sigma}.
+
+En el límite continuo, la razón entre el volumen de la esfera inscrita donde sí se acumula densidad y el volumen del cubo barrido por el bucle triple es
 \begin{equation}
   \frac{V_{\mathrm{esf}}}{V_{\mathrm{cubo}}} = \frac{\frac{4}{3}\pi r_{\mathrm{cut}}^{3}}{(2 r_{\mathrm{cut}})^{3}} = \frac{\pi}{6} \approx 0.5236,
 \end{equation}
@@ -194,7 +202,57 @@ de modo que una fracción geométrica fija
   f_{\mathrm{desp}} = 1 - \frac{\pi}{6} \approx 0.4764 \quad (47.6\,\%)
   \label{eq:fraccion_desperdiciada}
 \end{equation}
-de todas las iteraciones de la \emph{bounding box} corresponde a vóxeles en las esquinas que se descartan inmediatamente tras calcular $r^{2} > r_{\mathrm{cut}}^{2}$.
+de las iteraciones del bucle cúbico corresponde a vóxeles de esquina en los que el bucle solo comprueba $r^{2} > r_{\mathrm{cut},i}^{2}$ y salta al siguiente vóxel (iteraciones \emph{ociosas} de control, no pérdida de información). La Figura~\ref{fig:bounding_box_splat} ilustra un corte 2D de este barrido.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[scale=0.58]
+    % Grilla 7x7 centrada en (0,0), R_vox = 3
+    \foreach \ix in {-3,-2,-1,0,1,2,3} {
+      \foreach \iy in {-3,-2,-1,0,1,2,3} {
+        \pgfmathtruncatemacro{\rr}{\ix*\ix + \iy*\iy}
+        \ifnum\rr>9
+          \fill[gray!18] (\ix-0.5, \iy-0.5) rectangle (\ix+0.5, \iy+0.5);
+          \node[font=\tiny, text=gray!65!black] at (\ix, \iy) {$\times$};
+        \else
+          \fill[teal!20] (\ix-0.5, \iy-0.5) rectangle (\ix+0.5, \iy+0.5);
+        \fi
+        \draw[gray!45, thin] (\ix-0.5, \iy-0.5) rectangle (\ix+0.5, \iy+0.5);
+      }
+    }
+    % Caja envolvente (bounding box)
+    \draw[blue!60!black, dashed, very thick] (-3.5, -3.5) rectangle (3.5, 3.5);
+    % Esfera de corte (corte circular r_cut = 3h)
+    \draw[teal!60!black, very thick] (0, 0) circle (3.0);
+    % Centro y radio
+    \fill[blue!60!black] (0, 0) circle (0.14);
+    \draw[->, >=Stealth, blue!60!black, thick] (0, 0) -- (2.12, 2.12)
+      node[midway, above left, font=\scriptsize\bfseries, inner sep=1pt] {$r_{\mathrm{cut}}$};
+    \node[font=\scriptsize, below right, blue!60!black] at (0.05, -0.05) {$\vect{x}_i$};
+
+    % Cotas de la caja
+    \draw[<->, >=Stealth, gray!60!black] (-3.5, -4.15) -- (3.5, -4.15)
+      node[midway, below, font=\scriptsize] {$2R_{\mathrm{vox},i}+1$ vóxeles (bucle cartesiano)};
+
+    % Leyenda a la derecha
+    \begin{scope}[xshift=5.1cm, yshift=0.3cm]
+      \fill[teal!20, draw=teal!60!black, thick] (0, 1.4) rectangle (0.7, 2.1);
+      \node[anchor=west, font=\footnotesize, align=left] at (0.95, 1.75)
+        {\textbf{$r^{2} \le r_{\mathrm{cut},i}^{2}$ (esfera inscrita)}: \\ se evalúa la gaussiana y se suma a $F$.};
+
+      \fill[gray!18, draw=gray!55, thick] (0, -0.3) rectangle (0.7, 0.4);
+      \node[font=\tiny, text=gray!65!black] at (0.35, 0.05) {$\times$};
+      \node[anchor=west, font=\footnotesize, align=left] at (0.95, 0.05)
+        {\textbf{$r^{2} > r_{\mathrm{cut},i}^{2}$ (esquinas de la caja)}: \\ se omite (\texttt{continue}); $F$ no se modifica.};
+
+      \draw[blue!60!black, dashed, very thick] (0, -1.65) -- (0.7, -1.65);
+      \node[anchor=west, font=\footnotesize, align=left] at (0.95, -1.65)
+        {\emph{Bounding box} cúbica recorrida por $I_{\mathrm{pred}}$.};
+    \end{scope}
+  \end{tikzpicture}
+  \caption{Corte 2D del barrido de la \emph{bounding box} cúbica ($R_{\mathrm{vox},i}=3$) sobre la grilla de vóxeles. La máscara esférica $r^{2} \le r_{\mathrm{cut},i}^{2}$ preserva la isotropía del kernel y la normalización $C(3\sigma)$; los vóxeles marcados con $\times$ simplemente se saltan sin alterar datos previos de $F$.}
+  \label{fig:bounding_box_splat}
+\end{figure}
 
 \paragraph{Dato numérico del repositorio: validación de la ley $t_{\mathrm{splat}} = k\,I_{\mathrm{pred}}$.}
 En el motor periódico polidisperso de producción (bloque A2 de \texttt{data/processed/hipotesis\_splat.json} y \texttt{ablacion\_nvoxels.json}: $\Lbox = 64.48\,\mu\mathrm{m}$, $N = 54\,687$, $\alpha = 3$, $r \in [0.4, 1.6]\,\mu\mathrm{m}$, $\csig = 1.25$, $n_{\mathrm{vox}} = 322$, $h = 0.20025\,\mu\mathrm{m}$, semilla $1234$, 1 hilo Numba):
