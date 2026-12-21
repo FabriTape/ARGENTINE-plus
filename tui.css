@@ -1,0 +1,226 @@
+/* ============================================================================
+   Estilos de la TUI del Simulador Granular (Textual CSS)
+   Colocar en la misma carpeta que TUI.py
+   ============================================================================ */
+
+.titulo {
+    text-style: bold;
+    color: $accent;
+    margin-top: 1;
+}
+
+.chk {
+    height: 1;
+    border: none;
+    padding: 0;
+    margin: 0;
+}
+
+.fila {
+    layout: horizontal;
+    height: 1;
+    margin-bottom: 1;
+    align: left middle;
+}
+
+.lbl {
+    width: 13;
+    height: 1;
+}
+
+.inp {
+    width: 1fr;
+    height: 1;
+    border: none;
+    padding: 0 1;
+    background: $panel;
+}
+
+.inp:focus {
+    background: $boost;
+}
+
+.fila-toggle {
+    height: 1;
+    margin: 1 0;
+}
+
+.btn-toggle {
+    width: 1fr;
+    height: 1;
+    border: none;
+    min-width: 8;
+    margin-right: 1;
+}
+
+.bloque-auto {
+    height: auto;
+}
+
+/* --- Pantalla 1: Geometría y Matriz M --- */
+#layout-geo {
+    layout: horizontal;
+    height: 1fr;
+    padding: 0 1;
+}
+
+#col-izq-geo {
+    width: 32;
+    height: 1fr;
+    border: round $accent;
+    padding: 0 1;
+    margin-right: 1;
+}
+
+#col-der-geo {
+    width: 1fr;
+    height: 1fr;
+}
+
+#plot-3d {
+    height: 1fr;
+    min-height: 10;
+    border: round $primary;
+}
+
+#panel-matriz {
+    height: auto;
+    border: round $secondary;
+    padding: 0 1;
+}
+
+.btn-geo {
+    width: 100%;
+    height: 3;
+    margin-top: 1;
+}
+
+#grid-m {
+    layout: grid;
+    grid-size: 4 4;
+    grid-columns: 3 1fr 1fr 1fr;
+    grid-rows: 1 1 1 1;
+    grid-gutter: 0 1;
+    height: 4;
+}
+
+.m-hdr {
+    height: 1;
+    content-align: center middle;
+    text-style: bold;
+}
+
+#fila-opc-m {
+    height: 1;
+    margin-top: 1;
+    align: left middle;
+}
+
+#btn-reset-m {
+    height: 1;
+    border: none;
+    min-width: 14;
+    margin-left: 2;
+}
+
+#alerta-geo {
+    color: $error;
+    height: auto;
+    margin-top: 1;
+}
+
+#btn-siguiente {
+    width: 100%;
+    height: 3;
+    margin-top: 1;
+}
+
+/* --- Pantalla 2: Propiedades, Temperatura y PDF --- */
+#layout-props {
+    layout: horizontal;
+    height: 1fr;
+    padding: 0 1;
+}
+
+#col-izq-props {
+    width: 42;
+    height: 1fr;
+    border: round $accent;
+    padding: 0 1;
+    margin-right: 1;
+}
+
+#col-der-props {
+    width: 1fr;
+    height: 1fr;
+}
+
+#panel-dist {
+    height: auto;
+    border: round $primary;
+    padding: 0 1;
+}
+
+#plot-pdf {
+    height: 1fr;
+    min-height: 9;
+    border: round $secondary;
+}
+
+#panel-metricas {
+    height: auto;
+    border: round $primary;
+    padding: 0 1;
+    margin-top: 1;
+}
+
+#nota-geo {
+    color: $warning;
+    margin-bottom: 1;
+}
+
+#lbl-temp {
+    color: $text-muted;
+    height: 1;
+    margin-bottom: 1;
+}
+
+#alertas-props {
+    height: auto;
+    margin-top: 1;
+}
+
+#nav-props {
+    height: 3;
+    margin-top: 1;
+}
+
+#btn-volver {
+    width: 1fr;
+    margin-right: 1;
+}
+
+#btn-lanzar {
+    width: 2fr;
+}
+
+/* --- Pantalla 3: Ejecución y Resultados --- */
+#layout-exec {
+    padding: 1 2;
+    height: 1fr;
+}
+
+#barra-progreso {
+    margin: 1 0;
+}
+
+#panel-resultados {
+    border: round $primary;
+    padding: 1;
+    height: 1fr;
+}
+
+#botones-fin {
+    margin-top: 1;
+    height: 3;
+}

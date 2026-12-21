@@ -22,8 +22,9 @@ data/processed/*
 papers/
 *.pdf
 
-# Config local de OpenCode
+# Config local de OpenCode y Obsidian
 .opencode/
+.obsidian/
 
 # Temporales
 *.log
