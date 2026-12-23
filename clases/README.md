@@ -1,6 +1,9 @@
 # Clases Prácticas — Simulador de Medio Granular Polidisperso
 
-Notebooks interactivos organizados por unidad siguiendo [temario_maestro.md](../temario_maestro.md). Cada clase consta de dos notebooks independientes: uno de **teoría** (explicación progresiva y código ejecutable de corrido) y uno de **práctica** (consignas acotadas con libertad de implementación e invariantes a verificar).
+Notebooks interactivos pensados para correr en **Google Colab**, organizados por unidad siguiendo [temario_maestro.md](../temario_maestro.md). Cada clase consta de dos notebooks independientes: uno de **teoría** (explicación progresiva y código ejecutable de corrido) y uno de **práctica** (consignas acotadas con libertad de implementación e invariantes a verificar).
+
+> **Índice interactivo en Google Colab (con formularios de seguimiento de teoría y práctica):**  
+> [indice_clases.ipynb](indice_clases.ipynb) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/FabriTape/ARGENTINE-plus/blob/main/clases/indice_clases.ipynb)
 
 ---
 
